@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { initSearchIndex, performSearch, SearchResultsPayload } from "@/lib/search-index";
+import { initSearchIndex, performSearch, SearchResultsPayload, isSearchReady } from "@/lib/search-index";
 import { Icon } from "@/components/icons";
 import { Thai } from "@/components/thai";
 
@@ -17,17 +17,31 @@ export function SearchOverlay({ isOpen, onClose }: SearchOverlayProps) {
     articles: [],
     keywords: [],
   });
+  const [indexLoading, setIndexLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
   useEffect(() => {
     if (isOpen) {
-      initSearchIndex().then(() => {
-        setTimeout(() => inputRef.current?.focus(), 50);
-      });
+      setTimeout(() => inputRef.current?.focus(), 50);
+
+      if (!isSearchReady()) {
+        setIndexLoading(true);
+        initSearchIndex().then(() => {
+          setIndexLoading(false);
+          // Re-run search with current query now that index is ready
+          setQuery((q) => {
+            if (q.trim().length > 0) {
+              setResults(performSearch(q));
+            }
+            return q;
+          });
+        });
+      }
     } else {
       setQuery("");
       setResults({ articles: [], keywords: [] });
+      setIndexLoading(false);
     }
   }, [isOpen]);
 
@@ -96,14 +110,36 @@ export function SearchOverlay({ isOpen, onClose }: SearchOverlayProps) {
             placeholder="ค้นหาในคลัง / Search the archive..."
             className="flex-1 bg-transparent text-base md:text-lg text-[var(--text)] placeholder-[var(--muted)] outline-none font-thai py-2"
           />
-          <kbd className="font-mono text-[10px] text-[var(--muted)] border border-[var(--line)] px-2 py-0.5 rounded-2xs uppercase">
-            ESC
-          </kbd>
+          {indexLoading ? (
+            <span className="font-mono text-[10px] tracking-widest text-[var(--gold)] uppercase opacity-60 animate-pulse shrink-0">
+              Loading…
+            </span>
+          ) : (
+            <kbd className="font-mono text-[10px] text-[var(--muted)] border border-[var(--line)] px-2 py-0.5 rounded-2xs uppercase">
+              ESC
+            </kbd>
+          )}
         </div>
 
         {/* Modal Body */}
         <div className="overflow-y-auto flex-1 p-6">
-          {!query.trim() ? (
+          {indexLoading && query.trim().length > 0 ? (
+            /* Index still loading while user has typed a query */
+            <div className="space-y-3 py-2">
+              <div className="meta font-mono text-[10px] uppercase tracking-widest text-[var(--muted)] mb-4">
+                กำลังโหลดดัชนีค้นหา…
+              </div>
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="flex items-center gap-4 py-3 border-b border-[var(--line)]">
+                  <div className="h-3 w-16 bg-white/5 rounded animate-pulse shrink-0" />
+                  <div className="flex-1 space-y-1.5">
+                    <div className="h-4 bg-white/5 rounded animate-pulse w-3/4" />
+                    <div className="h-3 bg-white/5 rounded animate-pulse w-1/2" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : !query.trim() ? (
             /* Empty State: Recent searches & hint */
             <div className="search-empty space-y-4">
               <div className="meta font-mono text-[10px] uppercase tracking-widest text-[var(--muted)]">

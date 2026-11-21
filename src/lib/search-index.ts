@@ -24,25 +24,39 @@ export interface SearchResultsPayload {
 }
 
 let cachedData: SearchResultsPayload | null = null;
-let isLoading = false;
+let inflightPromise: Promise<SearchResultsPayload | null> | null = null;
 
 export async function initSearchIndex(): Promise<SearchResultsPayload | null> {
   if (cachedData) return cachedData;
-  if (isLoading) return null;
+  // If a fetch is already in-flight, return the same promise so callers share it
+  if (inflightPromise) return inflightPromise;
 
-  isLoading = true;
-  try {
-    const res = await fetch("/api/search");
-    if (!res.ok) throw new Error("Search API error");
-    const data = await res.json();
-    cachedData = data;
-    return cachedData;
-  } catch (e) {
-    console.error("Failed to load search data", e);
-    return null;
-  } finally {
-    isLoading = false;
-  }
+  inflightPromise = (async () => {
+    try {
+      const res = await fetch("/api/search");
+      if (!res.ok) throw new Error("Search API error");
+      const data = await res.json();
+      cachedData = data;
+      return cachedData;
+    } catch (e) {
+      console.error("Failed to load search data", e);
+      return null;
+    } finally {
+      inflightPromise = null;
+    }
+  })();
+
+  return inflightPromise;
+}
+
+/** True while the fetch is in flight (no data yet) */
+export function isSearchLoading(): boolean {
+  return inflightPromise !== null && cachedData === null;
+}
+
+/** True once data has been loaded at least once */
+export function isSearchReady(): boolean {
+  return cachedData !== null;
 }
 
 export function performSearch(query: string): SearchResultsPayload {
