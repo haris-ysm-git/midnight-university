@@ -407,7 +407,7 @@ export function ArchiveBrowser({ articles }: ArchiveBrowserProps) {
                   <div className="max-w-[760px]">
                     <div className="meta font-mono text-xs text-[var(--gold)] mb-2 flex items-center justify-between">
                       <span>
-                        {a.id} · {a.frontmatter.date}
+                        {a.id} · {a.frontmatter.date || "undated"}
                       </span>
                       {a.frontmatter.author && a.frontmatter.author !== "NA" && (
                         <span className="md:hidden font-mono text-[10px] text-[var(--secondary)]">

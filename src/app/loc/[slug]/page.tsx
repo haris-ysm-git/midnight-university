@@ -1,4 +1,4 @@
-import { getLOCBySlug, getLOCFiles } from "@/lib/content";
+import { getLOCBySlug, getLOCFiles, toListing } from "@/lib/content";
 import { notFound } from "next/navigation";
 import { VolumeLedgerClient } from "@/components/loc/volume-ledger-client";
 
@@ -25,7 +25,11 @@ export default async function LOCVolumePage({ params }: Props) {
 
   return (
     <main className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
-      <VolumeLedgerClient volume={volume} />
+      <VolumeLedgerClient volume={{
+        ...volume,
+        content: "",
+        items: volume.items.map((item) => ({ ...item, article: item.article && toListing(item.article) })),
+      }} />
     </main>
   );
 }

@@ -42,7 +42,7 @@ function ArticleItem({ article, isActive, onClick, itemRef }: ItemProps) {
           style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14, fontFamily: MONO }}
         >
           <span style={{ fontSize: 9, letterSpacing: "0.2em", color: "#ffffff" }}>{article.id}</span>
-          <span style={{ fontSize: 9, letterSpacing: "0.14em", color: "#ffffff" }}>{article.frontmatter.date}</span>
+          <span style={{ fontSize: 9, letterSpacing: "0.14em", color: "#ffffff" }}>{article.frontmatter.date || "undated"}</span>
         </motion.div>
 
         {/* ROW 2 — author */}

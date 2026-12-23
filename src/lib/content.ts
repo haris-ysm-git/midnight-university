@@ -86,7 +86,7 @@ export function stripMarkdown(text: string): string {
   return text
     .replace(/#+\s/g, '')
     .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-    .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, '$1')
     .replace(/(\*\*|__)(.*?)\1/g, '$2')
     .replace(/(\*|_)(.*?)\1/g, '$2')
     .replace(/~~(.*?)~~/g, '$1')
@@ -147,8 +147,9 @@ export function getAllArticles(): Article[] {
       const frontmatter: ArticleFrontmatter = {
         id: rawId,
         title_th: data.title_th ? String(data.title_th) : path.basename(fullPath, '.md'),
-        title_en: data.title_en ? String(data.title_en) : 'Untitled',
-        date: data.date ? new Date(data.date).toISOString().split('T')[0] : '2000-01-01',
+        title_en: data.title_en ? String(data.title_en) : '',
+        // '' = undated; a month-only date ("2002-08") is kept as is, so no day is invented
+        date: !data.date ? '' : /^\d{4}-\d{2}$/.test(String(data.date)) ? String(data.date) : new Date(data.date).toISOString().split('T')[0],
         tags: Array.isArray(data.tags) ? data.tags.map(String) : [],
         description: data.description ? String(data.description) : stripMarkdown(content).substring(0, 160) + '...',
         reading_time: data.reading_time ? String(data.reading_time) : calculateReadingTime(content),
@@ -176,6 +177,11 @@ export function getAllArticles(): Article[] {
   // Sort by id
   cachedArticles = articles.sort((a, b) => a.id.localeCompare(b.id));
   return cachedArticles;
+}
+
+/** Article without its text: use whenever one is passed to a client component. */
+export function toListing<T extends Article>(article: T): T {
+  return { ...article, content: '' };
 }
 
 export function getArticleById(id: string): Article | null {

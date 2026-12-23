@@ -23,7 +23,7 @@ export function FeedView({ articles }: FeedViewProps) {
     const densityMap = new Map<string, number>();
 
     for (const a of articles) {
-      const year = parseInt(a.frontmatter.date.substring(0, 4), 10) || 2001;
+      const year = parseInt(a.frontmatter.date.substring(0, 4), 10) || 0; // 0 = undated, sorts last
       const month = parseInt(a.frontmatter.date.substring(5, 7), 10) - 1 || 0;
 
       if (!groups.has(year)) {
@@ -31,6 +31,7 @@ export function FeedView({ articles }: FeedViewProps) {
       }
       groups.get(year)!.push(a);
 
+      if (!year) continue;
       const key = `${year}-${month}`;
       densityMap.set(key, (densityMap.get(key) || 0) + 1);
     }
@@ -130,7 +131,7 @@ export function FeedView({ articles }: FeedViewProps) {
             type="button"
             onClick={() => goToYear(year)}
           >
-            {year}
+            {year || "Undated"}
           </button>
         ))}
       </div>
@@ -144,13 +145,13 @@ export function FeedView({ articles }: FeedViewProps) {
           </span>
         </div>
         <div className="density-grid">
-          {years.slice(0, 9).map((year, yi) => (
+          {years.filter(Boolean).slice(0, 9).map((year, yi) => (
             <div key={year} className="density-year">
               <button
                 type="button"
                 onClick={() => goToYear(year)}
               >
-                {year}
+                {year || "Undated"}
               </button>
               {Array.from({ length: 12 }, (_, m) => {
                 const count = monthDensity.get(`${year}-${m}`) || 0;
@@ -190,7 +191,7 @@ export function FeedView({ articles }: FeedViewProps) {
                       : { transition: "color 0.6s" }
                   }
                 >
-                  <h2>{year}</h2>
+                  <h2>{year || "Undated"}</h2>
                   <div className="meta">
                     {list.length} {list.length === 1 ? "entry" : "entries"}
                   </div>
@@ -211,7 +212,7 @@ export function FeedView({ articles }: FeedViewProps) {
                         className="feed-summary"
                         onClick={() => setExpandedId(isExpanded ? null : a.id)}
                       >
-                        <time>{a.frontmatter.date.substring(5)}</time>
+                        <time>{a.frontmatter.date.substring(5) || "—"}</time>
                         <div className="meta">{a.id}</div>
                         <h3>
                           <Thai>{a.frontmatter.title_th}</Thai>
@@ -269,11 +270,11 @@ export function FeedView({ articles }: FeedViewProps) {
       {/* ══ MODE: CALENDAR VIEW ═════════════════════════════════════════════ */}
       {mode === "calendar" && (
         <div className="calendar-view">
-          {years.map((year) => {
+          {years.filter(Boolean).map((year) => {
             const list = yearGroups.get(year) || [];
             return (
               <section key={year}>
-                <h2>{year}</h2>
+                <h2>{year || "Undated"}</h2>
                 <div>
                   {Array.from({ length: 12 }, (_, m) => {
                     const monthArticles = list.filter(
@@ -313,7 +314,7 @@ export function FeedView({ articles }: FeedViewProps) {
             const list = yearGroups.get(year) || [];
             return (
               <section key={year}>
-                <h2>{year}</h2>
+                <h2>{year || "Undated"}</h2>
                 <div>
                   {list.map((a) => (
                     <Link
@@ -321,7 +322,7 @@ export function FeedView({ articles }: FeedViewProps) {
                       href={`/article/${a.id}`}
                     >
                       <div className="meta">
-                        {a.id} · {a.frontmatter.date}
+                        {a.id} · {a.frontmatter.date || "undated"}
                       </div>
                       <strong>
                         <Thai>{a.frontmatter.title_th}</Thai>

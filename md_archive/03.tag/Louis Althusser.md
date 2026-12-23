@@ -1,0 +1,5 @@
+---
+aliases:
+  - Althusser
+  - อัลทูแซร์
+---

@@ -4,6 +4,11 @@ title_th: ภาษาของธรรมชาติ
 title_en: Language of Nature
 date: 1999-07-01
 tags:
+  - "systems thinking"
+  - "school garden"
+  - "project-base learning"
+  - "education reform"
+  - "ecology"
   - Ecology
   - Eco-literacy
 author: NA

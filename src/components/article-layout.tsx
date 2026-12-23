@@ -106,7 +106,7 @@ export function ArticleLayout({
             </span>
             <span className="text-[var(--line-strong)]">/</span>
             <time className="font-mono text-xs text-[var(--muted)] tracking-wider">
-              {frontmatter.date}
+              {frontmatter.date || "undated"}
             </time>
             <span className="text-[var(--line-strong)]">/</span>
             <span className="font-mono text-xs text-[var(--muted)] tracking-wider uppercase">

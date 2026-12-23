@@ -6,6 +6,7 @@ import { SearchOverlay } from "@/components/search-overlay";
 import { CursorLight } from "@/components/cursor-light";
 import { ReadingSettingsProvider } from "@/lib/reading-settings";
 import { useState, useEffect } from "react";
+import { MotionConfig } from "motion/react";
 
 export function LayoutWrapper({ children }: { children: React.ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
@@ -35,6 +36,7 @@ export function LayoutWrapper({ children }: { children: React.ReactNode }) {
   }, [searchOpen]);
 
   return (
+    <MotionConfig reducedMotion="user">
     <ReadingSettingsProvider>
       <CursorLight />
       <div className="app-shell flex flex-col min-h-screen relative z-10">
@@ -46,5 +48,6 @@ export function LayoutWrapper({ children }: { children: React.ReactNode }) {
         <SearchOverlay isOpen={searchOpen} onClose={() => setSearchOpen(false)} />
       </div>
     </ReadingSettingsProvider>
+    </MotionConfig>
   );
 }

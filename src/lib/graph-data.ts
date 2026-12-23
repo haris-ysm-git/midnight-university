@@ -10,6 +10,7 @@ export interface GraphNode {
   degree: number;
   articleId?: string;
   date?: string;
+  aliases?: string[];
 }
 
 export interface GraphLink {
@@ -100,6 +101,7 @@ export function getGraphDataset(): GraphDataset {
       category: cat.name,
       color: cat.color,
       degree: taggedArticles.length,
+      aliases: tagNotes.find((n) => n.title === tag)?.aliases,
     });
   }
 

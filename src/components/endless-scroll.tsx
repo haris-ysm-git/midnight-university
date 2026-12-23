@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useCallback, useEffect, useLayoutEffect, useMemo } from "react";
+import { useState, useRef, useCallback, useEffect, useLayoutEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Article } from "@/lib/content";
 import { ACCENT, BG, EASE, MONO, SERIF } from "@/lib/design-tokens";
@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 const Label = ({ children }: { children: React.ReactNode }) => (
-  <div style={{ fontSize: "9px", letterSpacing: "0.22em", color: "rgba(255,255,255,0.28)", marginBottom: "7px", fontFamily: MONO }}>
+  <div style={{ fontSize: "9px", letterSpacing: "0.22em", color: "rgba(255,255,255,0.55)", marginBottom: "7px", fontFamily: MONO }}>
     {children}
   </div>
 );
@@ -21,19 +21,10 @@ export function EndlessScroll({ articles }: { articles: Article[] }) {
   const N = TOTAL * CLONES; 
   const MIDDLE_ZONE_START = TOTAL * Math.floor(CLONES / 2);
   
-  const looped = useMemo(() => {
-    let arr: Article[] = [];
-    for (let i = 0; i < CLONES; i++) {
-      arr = [...arr, ...articles];
-    }
-    return arr;
-  }, [articles, CLONES]);
-
   const [activeIndex, setActiveIndex] = useState(MIDDLE_ZONE_START);
   const [hoveredRealIdx, setHoveredRealIdx] = useState<number | null>(null);
 
   const scrollRef = useRef<HTMLDivElement>(null);
-  const itemRefs = useRef<(HTMLDivElement | null)[]>([]);
   const topSpacerRef = useRef<HTMLDivElement>(null);
   const bottomSpacerRef = useRef<HTMLDivElement>(null);
   const isTeleporting = useRef(false);
@@ -46,49 +37,37 @@ export function EndlessScroll({ articles }: { articles: Article[] }) {
   const activeArticle = articles[realIndex];
   const progress = (realIndex + 1) / TOTAL;
 
-  const applyLayout = useCallback((targetIdx: number) => {
-    const container = scrollRef.current;
-    const refItem = itemRefs.current[MIDDLE_ZONE_START];
-    const topSpacer = topSpacerRef.current;
-    const bottomSpacer = bottomSpacerRef.current;
-    if (!container || !refItem || !topSpacer || !bottomSpacer) return;
+  // Row height is fixed, so row i is centred exactly when scrollTop === i * rowHeight.
+  const [rowHeight, setRowHeight] = useState(230);
+  const rowRef = useRef(230);
 
-    const ch = container.clientHeight;
-    const ih = refItem.offsetHeight;
-    const pad = Math.max(20, ch / 2 - ih / 2);
-
-    topSpacer.style.height = `${pad}px`;
-    bottomSpacer.style.height = `${pad}px`;
-
-    const target = itemRefs.current[targetIdx];
-    if (target) {
-      container.scrollTo({ top: target.offsetTop - ch / 2 + target.offsetHeight / 2 });
-    }
-  }, [MIDDLE_ZONE_START]);
+  const scrollToIndex = useCallback((i: number, behavior: ScrollBehavior = "auto") => {
+    scrollRef.current?.scrollTo({ top: i * rowRef.current, behavior });
+  }, []);
 
   useLayoutEffect(() => {
-    setTimeout(() => applyLayout(MIDDLE_ZONE_START), 50);
-    const onResize = () => applyLayout(activeIdxRef.current);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [applyLayout, MIDDLE_ZONE_START]);
+    const layout = () => {
+      const container = scrollRef.current;
+      if (!container) return;
+      const row = window.innerWidth < 768 ? 280 : 230;
+      rowRef.current = row;
+      setRowHeight(row);
+      const pad = `${Math.max(0, container.clientHeight / 2 - row / 2)}px`;
+      if (topSpacerRef.current) topSpacerRef.current.style.height = pad;
+      if (bottomSpacerRef.current) bottomSpacerRef.current.style.height = pad;
+      setTimeout(() => scrollToIndex(activeIdxRef.current), 50);
+    };
+    layout();
+    window.addEventListener("resize", layout);
+    return () => window.removeEventListener("resize", layout);
+  }, [scrollToIndex]);
 
   const handleScroll = useCallback(() => {
     if (isTeleporting.current) return;
     const container = scrollRef.current;
     if (!container) return;
-    const rect = container.getBoundingClientRect();
-    const centerY = rect.top + rect.height / 2;
-
-    let closest = MIDDLE_ZONE_START, minDist = Infinity;
-    itemRefs.current.forEach((item, i) => {
-      if (!item) return;
-      const ir = item.getBoundingClientRect();
-      const dist = Math.abs(ir.top + ir.height / 2 - centerY);
-      if (dist < minDist) { minDist = dist; closest = i; }
-    });
-    setActiveIndex(closest);
-  }, [MIDDLE_ZONE_START]);
+    setActiveIndex(Math.min(N - 1, Math.max(0, Math.round(container.scrollTop / rowRef.current))));
+  }, [N]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -103,32 +82,23 @@ export function EndlessScroll({ articles }: { articles: Article[] }) {
     if (activeIndex >= ZONE_START && activeIndex < ZONE_END) return;
 
     const targetIdx = ZONE_START + (activeIndex % TOTAL);
-    const container = scrollRef.current;
-    const item = itemRefs.current[targetIdx];
-    if (!container || !item) return;
-
     isTeleporting.current = true;
-    container.scrollTo({ top: item.offsetTop - container.clientHeight / 2 + item.offsetHeight / 2 });
+    scrollToIndex(targetIdx);
     setActiveIndex(targetIdx);
 
     setTimeout(() => { isTeleporting.current = false; }, 100);
-  }, [activeIndex, TOTAL, MIDDLE_ZONE_START]);
+  }, [activeIndex, TOTAL, MIDDLE_ZONE_START, scrollToIndex]);
 
   const navigate = useCallback((delta: number) => {
     const targetIdx = activeIdxRef.current + delta;
     if (targetIdx < 0 || targetIdx >= N) return;
-    const item = itemRefs.current[targetIdx];
-    const container = scrollRef.current;
-    if (!item || !container) return;
-    container.scrollTo({ top: item.offsetTop - container.clientHeight / 2 + item.offsetHeight / 2, behavior: "smooth" });
-  }, [N]);
+    scrollToIndex(targetIdx, "smooth");
+  }, [N, scrollToIndex]);
 
   const scrollToReal = useCallback((realIdx: number) => {
-    const item = itemRefs.current[MIDDLE_ZONE_START + realIdx];
-    const container = scrollRef.current;
-    if (!item || !container) return;
-    container.scrollTo({ top: item.offsetTop - container.clientHeight / 2 + item.offsetHeight / 2, behavior: "smooth" });
-  }, [MIDDLE_ZONE_START]);
+    // Long jumps are instant: animating across hundreds of rows would draw them all.
+    scrollToIndex(MIDDLE_ZONE_START + realIdx);
+  }, [MIDDLE_ZONE_START, scrollToIndex]);
 
   // Touch swipe for mobile
   const onTouchStart = useCallback((e: React.TouchEvent) => {
@@ -189,7 +159,7 @@ export function EndlessScroll({ articles }: { articles: Article[] }) {
       {/* ══ DESKTOP HEADER ═══════════════════════════════════════════════ */}
       <header className="shrink-0 items-center justify-between px-10 py-4 border-b border-white/5 hidden md:flex relative z-20 bg-[#1A1A1A]">
         <div style={{ fontSize: "9px", letterSpacing: "0.22em", color: "rgba(255,255,255,0.45)" }}>CRITICAL&nbsp;FUTURES</div>
-        <div style={{ fontSize: "9px", letterSpacing: "0.18em", color: "rgba(255,255,255,0.22)" }}>ARTICLE&nbsp;ARCHIVE</div>
+        <div style={{ fontSize: "9px", letterSpacing: "0.18em", color: "rgba(255,255,255,0.5)" }}>ARTICLE&nbsp;ARCHIVE</div>
         <motion.div
           key={realIndex}
           initial={{ opacity: 0, y: -6 }}
@@ -233,7 +203,7 @@ export function EndlessScroll({ articles }: { articles: Article[] }) {
                   <div style={{ fontSize: "11px", letterSpacing: "0.05em", color: isActive ? ACCENT : "#ffffff", marginBottom: "4px" }}>
                     {tag}
                   </div>
-                  <div style={{ fontSize: "9px", letterSpacing: "0.14em", color: "rgba(255,255,255,0.28)" }}>
+                  <div style={{ fontSize: "9px", letterSpacing: "0.14em", color: "rgba(255,255,255,0.55)" }}>
                     {count}&nbsp;{count === 1 ? "article" : "articles"}
                   </div>
                 </motion.div>
@@ -261,7 +231,7 @@ export function EndlessScroll({ articles }: { articles: Article[] }) {
               <div style={{ marginBottom: "22px" }}>
                 <Label>DATE</Label>
                 <div style={{ fontSize: "11px", color: "rgba(255,255,255,0.65)", letterSpacing: "0.06em", lineHeight: 1.7 }}>
-                  {activeArticle.frontmatter.date}
+                  {activeArticle.frontmatter.date || "undated"}
                 </div>
               </div>
               <div style={{ marginBottom: "22px" }}>
@@ -296,7 +266,9 @@ export function EndlessScroll({ articles }: { articles: Article[] }) {
           >
             <div ref={topSpacerRef} />
 
-            {looped.map((article, i) => {
+            <div style={{ position: "relative", height: N * rowHeight }}>
+            {Array.from({ length: 17 }, (_, k) => activeIndex - 8 + k).filter((i) => i >= 0 && i < N).map((i) => {
+              const article = articles[i % TOTAL];
               const isActive = i === activeIndex;
               const realI = i % TOTAL;
               const isHovered = hoveredRealIdx === realI && !isActive;
@@ -305,7 +277,7 @@ export function EndlessScroll({ articles }: { articles: Article[] }) {
               return (
                 <div
                   key={i}
-                  ref={el => { itemRefs.current[i] = el; }}
+                  style={{ position: "absolute", top: i * rowHeight, left: 0, right: 0, height: rowHeight, overflow: "hidden" }}
                   onClick={() => navigate(i - activeIdxRef.current)}
                   className="relative cursor-pointer md:px-12 md:py-8"
                   onMouseEnter={() => setHoveredRealIdx(realI)}
@@ -326,7 +298,7 @@ export function EndlessScroll({ articles }: { articles: Article[] }) {
                       className="flex justify-between items-center mb-3.5 font-mono text-[9px] tracking-widest text-white"
                     >
                       <span>{article.id}</span>
-                      <span className="tracking-[0.14em]">{article.frontmatter.date}</span>
+                      <span className="tracking-[0.14em]">{article.frontmatter.date || "undated"}</span>
                     </motion.div>
 
                     <motion.div
@@ -415,6 +387,7 @@ export function EndlessScroll({ articles }: { articles: Article[] }) {
                 </div>
               );
             })}
+            </div>
 
             <div ref={bottomSpacerRef} />
           </div>

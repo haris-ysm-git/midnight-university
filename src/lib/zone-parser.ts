@@ -178,16 +178,13 @@ export function parseArticleZones(
       }
     }
 
-    for (let b = 0; b < openingBlocks.length; b++) {
-      if (b === epigraphBlockIndex) continue;
-      const block = openingBlocks[b];
-      // Short paragraphs (<= 140 chars) are provenance/credit lines
-      if (block.length <= 140 && !block.startsWith("#")) {
-        result.openingMatter.provenanceLines.push(block);
-      } else {
-        result.openingMatter.introduction.push(block);
-      }
-    }
+    const isCreditLine = (block: string) =>
+      block.length <= 140 && !/^(#|>|[-*+] )|!\[|\[\[|\]\(|\*\*|\\/.test(block);
+    const rest = openingBlocks.filter((_, b) => b !== epigraphBlockIndex);
+    let credits = 0;
+    while (credits < rest.length && credits < 12 && isCreditLine(rest[credits])) credits++;
+    result.openingMatter.provenanceLines = rest.slice(0, credits);
+    result.openingMatter.introduction = rest.slice(credits).flatMap((block) => [block, ""]);
 
     // 4. Extract Back Matter from bodyStartIndex onwards
     // Back matter starts at:

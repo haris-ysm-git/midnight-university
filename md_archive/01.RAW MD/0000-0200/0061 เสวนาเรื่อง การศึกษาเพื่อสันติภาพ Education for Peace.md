@@ -4,6 +4,9 @@ title_th: การศึกษาเพื่อสันติภาพ
 title_en: Education for Peace
 date: 2000-12-14
 tags:
+  - "Nidhi Eoseewong"
+  - "Structural Violence"
+  - "Pak Mun Dam"
   - Education
   - Peace
 author: NA

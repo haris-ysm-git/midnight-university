@@ -8,7 +8,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
 
   const articleUrls = articles.map((article) => ({
     url: `${baseUrl}/article/${article.id}`,
-    lastModified: new Date(article.frontmatter.date),
+    lastModified: article.frontmatter.date ? new Date(article.frontmatter.date) : undefined,
     changeFrequency: 'monthly' as const,
     priority: 0.8,
   }));

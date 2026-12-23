@@ -1,4 +1,4 @@
-import { getArticleById, getArticleBySlug, getAllArticles, resolveObsidianLinks } from "@/lib/content";
+import { getArticleById, getArticleBySlug, getAllArticles, resolveObsidianLinks, toListing } from "@/lib/content";
 import { getBacklinksFor } from "@/lib/backlinks";
 import { parseArticleZones } from "@/lib/zone-parser";
 import { ArticleLayout } from "@/components/article-layout";
@@ -57,11 +57,11 @@ export default async function ArticlePage({ params }: Props) {
 
   return (
     <ArticleLayout
-      article={article}
+      article={toListing(article)}
       backlinks={backlinks}
       zones={zones}
-      prevArticle={prevArticle}
-      nextArticle={nextArticle}
+      prevArticle={prevArticle && toListing(prevArticle)}
+      nextArticle={nextArticle && toListing(nextArticle)}
     >
       <MDXRemote
         source={resolvedBody}

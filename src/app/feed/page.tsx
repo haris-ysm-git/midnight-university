@@ -1,5 +1,5 @@
 import { FeedView } from "@/components/feed/feed-view";
-import { getAllArticles } from "@/lib/content";
+import { getAllArticles, toListing } from "@/lib/content";
 
 export const dynamic = "force-static";
 
@@ -8,7 +8,7 @@ export default function FeedPage() {
 
   return (
     <main className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
-      <FeedView articles={articles} />
+      <FeedView articles={articles.map(toListing)} />
     </main>
   );
 }
