@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { slugifyHeading } from "@/lib/zone-parser";
 import { Icon } from "@/components/icons";
+import { DitherImage } from "./dither-image";
 
 export function getMdxComponents() {
   return {
@@ -177,6 +178,8 @@ export function getMdxComponents() {
         {...props}
       />
     ),
+
+    img: ({ src, alt }: any) => <DitherImage src={src} alt={alt} />,
 
     hr: () => (
       <div className="relative my-16 text-center">

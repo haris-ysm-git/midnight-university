@@ -4,7 +4,9 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { Article } from "@/lib/content";
 import { Backlink } from "@/lib/backlinks";
+import { DitherImage } from "@/components/reader/dither-image";
 import { ParsedZoneData } from "@/lib/zone-parser";
+import { splitGoBackLine, type GoBackLink } from "@/lib/go-back-line";
 import { BacklinksPanel } from "./backlinks-panel";
 import { EmberParticles } from "./ember-particles";
 import { ReadingProgress } from "./reading-progress";
@@ -18,15 +20,35 @@ interface ArticleLayoutProps {
   article: Article;
   backlinks: Backlink[];
   zones: ParsedZoneData;
+  goBackLinks?: GoBackLink[];
+  /** Links whose own line is not on the page; listed after the article. */
+  unshownGoBackLinks?: GoBackLink[];
   prevArticle?: Article | null;
   nextArticle?: Article | null;
   children: React.ReactNode;
+}
+
+/** A back-matter line, with any "go back to part 1" wording as a link. */
+function BackMatterText({ text, links }: { text: string; links: GoBackLink[] }) {
+  return (links.length ? text.split("\n").flatMap((line) => [...splitGoBackLine(line, links), " "]) : [text]).map((part, i) =>
+    typeof part === "string" ? <Thai key={i}>{part}</Thai> : <GoBack key={i} link={part} />,
+  );
+}
+
+function GoBack({ link }: { link: GoBackLink }) {
+  return (
+    <Link href={`/article/${link.id}`} className="text-[var(--gold)] underline underline-offset-[0.22em] decoration-1 hover:text-[var(--gold-bright)]">
+      {link.label}
+    </Link>
+  );
 }
 
 export function ArticleLayout({
   article,
   backlinks,
   zones,
+  goBackLinks = [],
+  unshownGoBackLinks = [],
   prevArticle,
   nextArticle,
   children,
@@ -225,15 +247,22 @@ export function ArticleLayout({
                   <span className="w-4 h-px bg-[var(--gold)]" />
                   เชิงอรรถ (Footnotes)
                 </h3>
+                {zones.backMatter.notesIntro.map((line, idx) => (
+                  <p key={idx} className="mb-4 font-serif text-sm text-[var(--secondary)] leading-relaxed">
+                    <BackMatterText text={line} links={goBackLinks} />
+                  </p>
+                ))}
                 <ol className="space-y-4 font-serif text-sm text-[var(--secondary)] pl-4">
-                  {zones.backMatter.footnotes.map((fn) => (
+                  {zones.backMatter.footnotes.map((fn, idx, all) => (
                     <li
-                      key={fn.number}
-                      id={`fn-${fn.number}`}
+                      key={idx}
+                      value={fn.number}
+                      // Some articles number their notes from 1 again in each part
+                      id={all.findIndex((f) => f.number === fn.number) === idx ? `fn-${fn.number}` : undefined}
                       className="scroll-mt-24 list-decimal pl-2 leading-relaxed"
                     >
                       <span>
-                        <Thai>{fn.text}</Thai>{" "}
+                        <BackMatterText text={fn.text} links={goBackLinks} />{" "}
                         <a
                           href={`#fnref-${fn.number}`}
                           aria-label={`Back to reference ${fn.number}`}
@@ -261,7 +290,7 @@ export function ArticleLayout({
                       key={idx}
                       className="pl-6 -indent-6 border-b border-[var(--line)] pb-2 break-words"
                     >
-                      <Thai>{entry}</Thai>
+                      <BackMatterText text={entry} links={goBackLinks} />
                     </li>
                   ))}
                 </ul>
@@ -278,13 +307,30 @@ export function ArticleLayout({
                 <div className="space-y-3 text-sm text-[var(--secondary)] font-serif leading-relaxed">
                   {zones.backMatter.furtherReading.map((entry, idx) => (
                     <p key={idx}>
-                      <Thai>{entry}</Thai>
+                      <BackMatterText text={entry} links={goBackLinks} />
                     </p>
                   ))}
                 </div>
               </section>
             )}
+
+            {zones.backMatter.pictures.length > 0 && (
+              // The picture styles apply inside .prose only
+              <div className="prose max-w-none flex flex-col gap-8">
+                {zones.backMatter.pictures.map((src, idx) => (
+                  <DitherImage key={idx} src={src} />
+                ))}
+              </div>
+            )}
           </footer>
+        )}
+
+        {unshownGoBackLinks.length > 0 && (
+          <p className="mt-12 flex flex-wrap gap-x-8 gap-y-2 text-sm">
+            {unshownGoBackLinks.map((link) => (
+              <GoBack key={link.label} link={link} />
+            ))}
+          </p>
         )}
 
         {/* ══ RAW SOURCE PRESERVATION LINK ═══════════════════════════════ */}

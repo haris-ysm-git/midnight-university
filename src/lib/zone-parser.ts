@@ -1,4 +1,6 @@
+import { findBackMatter } from "./back-matter";
 import { buildReport } from "./build-report";
+import { withoutOldSiteMenu } from "./old-site-menu";
 
 export interface ParsedZoneData {
   openingMatter: {
@@ -14,9 +16,11 @@ export interface ParsedZoneData {
   };
   bodyMarkdown: string;
   backMatter: {
+    notesIntro: string[];
     footnotes: { number: number; text: string }[];
     bibliography: string[];
     furtherReading: string[];
+    pictures: string[];
     hasBackMatter: boolean;
   };
   tableOfContents: {
@@ -37,10 +41,11 @@ export function slugifyHeading(text: string): string {
 }
 
 export function parseArticleZones(
-  rawContent: string,
+  sourceContent: string,
   articleId: string,
   fileName: string = "unknown.md"
 ): ParsedZoneData {
+  const rawContent = withoutOldSiteMenu(sourceContent);
   const result: ParsedZoneData = {
     openingMatter: {
       h1Title: "",
@@ -50,9 +55,11 @@ export function parseArticleZones(
     },
     bodyMarkdown: "",
     backMatter: {
+      notesIntro: [],
       footnotes: [],
       bibliography: [],
       furtherReading: [],
+      pictures: [],
       hasBackMatter: false,
     },
     tableOfContents: [],
@@ -80,6 +87,9 @@ export function parseArticleZones(
         break;
       }
     }
+
+    // A few articles open with credits and a quote above the title
+    const beforeTitle = h1LineIndex === -1 ? [] : lines.slice(i, h1LineIndex);
 
     if (h1LineIndex !== -1) {
       const rawH1 = lines[h1LineIndex].replace(/^#\s+/, "").trim();
@@ -138,7 +148,7 @@ export function parseArticleZones(
     }
 
     // Extract blocks between H1 and bodyStartIndex (Opening Matter)
-    const openingLines = lines.slice(i, bodyStartIndex);
+    const openingLines = [...beforeTitle, "", ...lines.slice(i, bodyStartIndex)];
     const openingBlocks: string[] = [];
     let currentBlock: string[] = [];
 
@@ -186,78 +196,15 @@ export function parseArticleZones(
     result.openingMatter.provenanceLines = rest.slice(0, credits);
     result.openingMatter.introduction = rest.slice(credits).flatMap((block) => [block, ""]);
 
-    // 4. Extract Back Matter from bodyStartIndex onwards
-    // Back matter starts at:
-    // - blockquote with first line containing เชิงอรรถ
-    // - heading matching บรรณานุกรม, เอกสารอ้างอิง, หนังสืออ่านเพิ่มเติม, Bibliography, References
-    // - or thematic break before such sections
+    // 4. Split the closing notes and references from the body
     const remainingLines = lines.slice(bodyStartIndex);
-    let backMatterStartIndex = -1;
-
-    for (let j = 0; j < remainingLines.length; j++) {
-      const line = remainingLines[j].trim();
-      if (/^(?:>|#+)?\s*(เชิงอรรถ|Footnotes|บรรณานุกรม|เอกสารอ้างอิง|หนังสืออ่านเพิ่มเติม|Bibliography|References)/i.test(line)) {
-        backMatterStartIndex = j;
-        break;
-      }
-      if (line === "---" && j < remainingLines.length - 1) {
-        const nextLines = remainingLines.slice(j + 1, j + 5).join(" ");
-        if (/เชิงอรรถ|บรรณานุกรม|เอกสารอ้างอิง|หนังสืออ่านเพิ่มเติม|Bibliography|References/i.test(nextLines)) {
-          backMatterStartIndex = j;
-          break;
-        }
-      }
+    const backMatter = findBackMatter(remainingLines);
+    let bodyLines = backMatter ? remainingLines.slice(0, backMatter.start) : remainingLines;
+    if (backMatter) {
+      result.backMatter = { ...backMatter.sections, hasBackMatter: true };
     }
-
-    let bodyLines: string[] = [];
-    let backMatterLines: string[] = [];
-
-    if (backMatterStartIndex !== -1) {
-      bodyLines = remainingLines.slice(0, backMatterStartIndex);
-      backMatterLines = remainingLines.slice(backMatterStartIndex);
-    } else {
-      bodyLines = remainingLines;
-    }
-
-    // Strip trailing closing '---' from back matter or body
-    while (backMatterLines.length > 0 && (backMatterLines[backMatterLines.length - 1].trim() === "---" || backMatterLines[backMatterLines.length - 1].trim() === "")) {
-      backMatterLines.pop();
-    }
-    while (bodyLines.length > 0 && (bodyLines[bodyLines.length - 1].trim() === "---" || bodyLines[bodyLines.length - 1].trim() === "")) {
-      bodyLines.pop();
-    }
-
-    // 5. Parse Back Matter Items
-    if (backMatterLines.length > 0) {
-      result.backMatter.hasBackMatter = true;
-      const backMatterText = backMatterLines.join("\n");
-
-      // Check footnotes in blockquote or list
-      const fnRegex = />?\s*\(([0-9]+)\)\s+([\s\S]+?)(?=(?:>?\s*\([0-9]+\)|$))/g;
-      let fnMatch;
-      while ((fnMatch = fnRegex.exec(backMatterText)) !== null) {
-        const fnNum = parseInt(fnMatch[1], 10);
-        const fnText = fnMatch[2].replace(/^>\s?/gm, "").trim();
-        result.backMatter.footnotes.push({ number: fnNum, text: fnText });
-      }
-
-      // Check bibliography items
-      if (/บรรณานุกรม|เอกสารอ้างอิง|Bibliography|References/i.test(backMatterText)) {
-        const bibLines = backMatterText
-          .split("\n")
-          .map((l) => l.replace(/^>\s?/, "").trim())
-          .filter((l) => l.length > 15 && !/^(บรรณานุกรม|เอกสารอ้างอิง|Bibliography|References|#|---)/i.test(l));
-        result.backMatter.bibliography = bibLines;
-      }
-
-      // Check further reading
-      if (/หนังสืออ่านเพิ่มเติม|Further Reading/i.test(backMatterText)) {
-        const readingLines = backMatterText
-          .split("\n")
-          .map((l) => l.replace(/^>\s?/, "").trim())
-          .filter((l) => l.length > 15 && !/^(หนังสืออ่านเพิ่มเติม|Further Reading|#|---)/i.test(l));
-        result.backMatter.furtherReading = readingLines;
-      }
+    while (bodyLines.length > 0 && /^(?:---)?$/.test(bodyLines[bodyLines.length - 1].trim())) {
+      bodyLines = bodyLines.slice(0, -1);
     }
 
     // Ensure all introductory paragraphs are part of the body markdown pipeline
@@ -266,7 +213,7 @@ export function parseArticleZones(
       result.openingMatter.introduction = [];
     }
 
-    // 6. Build Table of Contents and anchors from body headings
+    // 5. Build Table of Contents and anchors from body headings
     let processedBodyText = bodyLines.join("\n");
 
     const headingRegex = /^(#{2,4})\s+(.+)$/gm;
@@ -278,7 +225,7 @@ export function parseArticleZones(
       result.tableOfContents.push({ depth, text, slug });
     }
 
-    // 7. Footnote Inline Linking Heuristic
+    // 6. Footnote Inline Linking Heuristic
     if (result.backMatter.footnotes.length > 0) {
       const availableFootnotes = new Set(result.backMatter.footnotes.map((f) => f.number));
       const referencedFootnotes = new Set<number>();

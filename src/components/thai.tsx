@@ -1,7 +1,9 @@
-"use client";
+import React from "react";
 
-import React, { useMemo } from "react";
-
+/**
+ * Thai text. Browsers break Thai lines at word ends themselves. Splitting the words here
+ * instead gave different words on the server and in the browser, which broke page loading.
+ */
 export function Thai({
   children,
   className = "",
@@ -11,39 +13,9 @@ export function Thai({
   className?: string;
   as?: React.ElementType;
 }) {
-  const isString = typeof children === "string";
-
-  const parts = useMemo(() => {
-    if (!isString || typeof children !== "string") {
-      return null;
-    }
-    if (typeof Intl === "undefined" || !("Segmenter" in Intl)) {
-      return [children];
-    }
-    try {
-      const segmenter = new Intl.Segmenter("th", { granularity: "word" });
-      return Array.from(segmenter.segment(children), (x) => x.segment);
-    } catch {
-      return [children];
-    }
-  }, [children, isString]);
-
-  if (!isString || !parts) {
-    return (
-      <Component className={className} lang="th">
-        {children}
-      </Component>
-    );
-  }
-
   return (
     <Component className={className} lang="th">
-      {parts.map((part, i) => (
-        <React.Fragment key={`${part}-${i}`}>
-          {part}
-          <wbr />
-        </React.Fragment>
-      ))}
+      {children}
     </Component>
   );
 }
