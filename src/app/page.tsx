@@ -1,10 +1,12 @@
 import { EndlessScroll } from "@/components/endless-scroll";
-import { getAllArticles, toListing } from "@/lib/content";
+import { HOME_INDEX_URL } from "@/lib/home-index";
+import { preload } from "react-dom";
 
 export const dynamic = "force-static";
 
 export default function Home() {
-  const allArticles = getAllArticles();
+  // Fetched alongside the scripts, so the list is there when they start.
+  preload(HOME_INDEX_URL, { as: "fetch", crossOrigin: "anonymous" });
 
   return (
     <div className="h-full bg-[var(--bg)] text-[var(--text)]">
@@ -19,7 +21,7 @@ export default function Home() {
 
 
       </div>
-      <EndlessScroll articles={allArticles.map((a) => ({ ...toListing(a), rawPath: "", frontmatter: { ...a.frontmatter, description: "" } }))} />
+      <EndlessScroll />
     </div>
   );
 }
