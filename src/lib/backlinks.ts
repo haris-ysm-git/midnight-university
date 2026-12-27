@@ -16,7 +16,8 @@ export interface HubData {
     articleTitle: string;
     snippet: string;
   }[];
-  coOccurringKeywords: { tag: string; count: number }[];
+  /** Topics sharing articles with this one, most shared first. */
+  coOccurringKeywords: { tag: string; slug: string; articleIds: string[] }[];
 }
 
 export function getBacklinksFor(targetArticleId: string): Backlink[] {
@@ -55,7 +56,35 @@ export function getBacklinksFor(targetArticleId: string): Backlink[] {
   return backlinks;
 }
 
+let topicNames: Map<string, string> | null = null;
+
+/** One name per topic: "Derrida" and "derrida" both give "Jacques Derrida" when its note says so. */
+export function getTopicName(tag: string): string {
+  if (!topicNames) {
+    topicNames = new Map();
+    const notes = getAllTagNotes();
+    for (const n of notes) topicNames.set(n.slug, n.title);
+    for (const n of notes) {
+      for (const a of n.aliases) if (!topicNames.has(slugify(a))) topicNames.set(slugify(a), n.title);
+    }
+    // Tags without a note: the first spelling met is used for all.
+    for (const a of getAllArticles()) {
+      for (const t of a.frontmatter.tags) if (!topicNames.has(slugify(t))) topicNames.set(slugify(t), t.trim());
+    }
+  }
+  return topicNames.get(slugify(tag)) ?? tag.trim();
+}
+
+const hubCache = new Map<string, HubData>();
+
+/** Every article tagged with, or linking to, a topic. The one source for article counts. */
 export function getHubArticles(keyword: string): HubData {
+  let hub = hubCache.get(keyword);
+  if (!hub) hubCache.set(keyword, (hub = findHubArticles(keyword)));
+  return hub;
+}
+
+function findHubArticles(keyword: string): HubData {
   const allArticles = getAllArticles();
   const tagNotes = getAllTagNotes();
   const normalizedKeyword = slugify(keyword);
@@ -77,7 +106,8 @@ export function getHubArticles(keyword: string): HubData {
 
   const hubArticles: Backlink[] = [];
   const contextSnippets: { articleId: string; articleTitle: string; snippet: string }[] = [];
-  const coOccurMap = new Map<string, number>();
+  const coOccurMap = new Map<string, string[]>();
+  const ownName = getTopicName(matchedNote?.title ?? keyword);
 
   for (const article of allArticles) {
     let isMatched = false;
@@ -128,18 +158,18 @@ export function getHubArticles(keyword: string): HubData {
       }
 
       // Count co-occurring tags
-      for (const t of article.frontmatter.tags) {
-        if (!lookupTerms.has(t.toLowerCase()) && slugify(t) !== normalizedKeyword) {
-          coOccurMap.set(t, (coOccurMap.get(t) || 0) + 1);
-        }
+      for (const name of new Set(article.frontmatter.tags.map(getTopicName))) {
+        if (name === ownName) continue;
+        if (!coOccurMap.has(name)) coOccurMap.set(name, []);
+        coOccurMap.get(name)!.push(article.id);
       }
     }
   }
 
   const coOccurringKeywords = Array.from(coOccurMap.entries())
-    .map(([tag, count]) => ({ tag, count }))
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 8);
+    .map(([tag, articleIds]) => ({ tag, slug: slugify(tag), articleIds }))
+    .sort((a, b) => b.articleIds.length - a.articleIds.length)
+    .slice(0, 10);
 
   return {
     keyword,

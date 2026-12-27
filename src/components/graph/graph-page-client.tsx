@@ -24,6 +24,10 @@ interface GraphPageClientProps {
 
 
 const MAX_ARTICLES_PER_HUB = 60;
+const TOP_TOPICS = 50; // how many topics the graph starts with
+const LOOSE_CELL = { w: 110, h: 46 }; // room for one unlinked topic and its name
+const radiusOf = (n: any, scale: number) =>
+  (n.type === "article" ? 3.2 : Math.max(3.5, Math.min(16, Math.sqrt(n.degree + 1) * 0.95))) * scale;
 const ease = (k: number) => 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3);
 const cleanName = (s: string) => s.replace(/^\d+:\s*/, "");
 
@@ -49,6 +53,8 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
   const [pinned, setPinned] = useState<string[]>([]); // article ids shown regardless of cap
   const [revealCount, setRevealCount] = useState(0); // grow-in: how many hubs are visible
   const [animating, setAnimating] = useState(true);
+  const [showAll, setShowAll] = useState(false); // false = only the biggest topics
+  const fitPending = useRef(true); // fit the view once the layout settles, unless the reader moved it
   const [replayKey, setReplayKey] = useState(0);
 
   // Resize canvas to container
@@ -84,6 +90,11 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
     [rawLinks]
   );
   const linkedHubs = useMemo(() => hubNodes.filter((n) => linkedIds.has(n.id)), [hubNodes, linkedIds]);
+  const wide = dimensions.width >= dimensions.height;
+  const baseHubs = useMemo(() => {
+    if (activeCategory) return linkedHubs.filter((n) => n.category === activeCategory);
+    return showAll ? linkedHubs : linkedHubs.slice(0, TOP_TOPICS);
+  }, [linkedHubs, activeCategory, showAll]);
   const hubRank = useMemo(() => new Map<string, number>(hubNodes.map((n, i) => [n.id, i])), [hubNodes]);
 
   // Adjacency (article <-> hub) over the full graph
@@ -158,10 +169,18 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
     return m;
   }, [coLinks]);
 
+  // Fit everything in view now, and again when the layout has settled
+  const fitView = useCallback((ms = 700) => {
+    fgRef.current?.zoomToFit(ms, wide ? 85 : 60);
+    // a few nodes would otherwise fill the canvas with huge dots
+    setTimeout(() => fgRef.current?.zoom() > 2 && fgRef.current.zoom(2, 300), ms + 50);
+  }, [wide]);
+
   // Grow-in: reveal hubs a few at a time, biggest first
   useEffect(() => {
     const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const total = linkedHubs.length;
+    const total = baseHubs.length;
+    fitPending.current = true;
     if (reduce) {
       setRevealCount(total);
       setAnimating(false);
@@ -177,13 +196,13 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
       if (shown >= total) {
         clearInterval(timer);
         setTimeout(() => {
-          fgRef.current?.zoomToFit(900, 40);
+          if (fitPending.current) fitView(900);
         }, 900);
         setTimeout(() => setAnimating(false), 2200);
       }
     }, 170);
     return () => clearInterval(timer);
-  }, [linkedHubs, replayKey]);
+  }, [baseHubs, replayKey, fitView]);
 
   // BFS local graph node IDs (kept from the old behaviour)
   const localNodeIds = useMemo(() => {
@@ -225,11 +244,13 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
         }))
         .filter((l) => ids.has(l.source) && ids.has(l.target));
     } else {
-      const hubsShown = linkedHubs.slice(0, revealCount);
-      const hubIds = new Set(hubsShown.map((n) => n.id));
+      const hubIds = new Set<string>(baseHubs.slice(0, revealCount).map((n) => n.id));
+      // topics the reader asked for are shown even when they are not among the biggest
+      if (selectedTopic) for (const id of [selectedTopic.id, ...related.map(([r]) => r)]) hubIds.add(id);
+      for (const id of expanded) hubIds.add(id);
+      const hubsShown = hubNodes.filter((n) => hubIds.has(n.id));
       const artIds = new Set<string>(pinned);
       for (const h of expanded) {
-        if (!hubIds.has(h)) continue;
         let c = 0;
         for (const id of adjacencyMap.get(h) || []) {
           if (c++ >= MAX_ARTICLES_PER_HUB) break;
@@ -271,6 +292,11 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
       visibleLinks = visibleLinks.filter((l) => ids.has(l.source) && ids.has(l.target));
     }
 
+    // Topics with no line to anything on screen: the layout parks these in rows below the rest
+    const linked = new Set<string>();
+    for (const l of visibleLinks as any[]) for (const v of [l.source, l.target]) linked.add(typeof v === "object" ? v.id : v);
+    for (const n of visible) n.__loose = n.type === "tag" && !linked.has(n.id);
+
     // Remember when each node first appeared (for the fade/grow animation) and
     // let new articles bloom out from the hub they belong to.
     for (const n of visible) {
@@ -289,36 +315,92 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
     }
 
     return { nodes: visible, links: visibleLinks };
-  }, [allNodes, nodeById, linkedHubs, revealCount, expanded, pinned, activeCategory, localNodeIds, adjacencyMap, coLinks, rawLinks, selectedTopic, related]);
+  }, [allNodes, nodeById, hubNodes, baseHubs, revealCount, expanded, pinned, activeCategory, localNodeIds, adjacencyMap, coLinks, rawLinks, selectedTopic, related]);
 
   // Keep the canvas redrawing while things are animating, then let it rest
   useEffect(() => {
     setAnimating(true);
     const t = setTimeout(() => {
-      if (revealCount >= linkedHubs.length) setAnimating(false);
+      if (revealCount >= baseHubs.length) setAnimating(false);
     }, 1400);
     return () => clearTimeout(t);
-  }, [filteredData, revealCount, linkedHubs.length]);
+  }, [filteredData, revealCount, baseHubs.length]);
 
-  // Forces: hubs push each other apart strongly, articles only a little
+  // Forces: spread nodes out, never let bubbles overlap, park unlinked topics
   useEffect(() => {
-    const fg = fgRef.current;
-    if (!fg) return;
-    fg.d3Force("charge")?.strength((n: any) => (n.type === "article" ? repelStrength * 0.15 : repelStrength * 0.7));
-    fg.d3Force("link")?.distance((l: any) => (l.kind === "co" ? linkDistance * 1.1 : linkDistance * 0.7));
-    fg.d3Force("link")?.strength((l: any) => (l.kind === "co" ? Math.min(0.5, 0.12 + 0.05 * (l.w || 1)) : 0.7));
-    // gentle pull to the centre so hubs without many links do not drift away
-    let pts: any[] = [];
-    const gravity: any = (alpha: number) => {
-      for (const n of pts) {
-        n.vx -= n.x * 0.05 * alpha;
-        n.vy -= n.y * 0.05 * alpha;
+    if (isListView) return; // the canvas is rebuilt on return, and needs these again
+    let retry: ReturnType<typeof setTimeout>;
+    const r = (n: any) => radiusOf(n, nodeScale);
+    const repel = repelStrength * (filteredData.nodes.length > 100 ? 0.6 : 2.2);
+    const node = (v: any) => (typeof v === "object" ? v : nodeById.get(v));
+
+    const spread: any = (alpha: number) => {
+      for (const n of spread.nodes) {
+        if (n.__loose) continue;
+        // pull harder across the short side, so the layout takes the shape of its box
+        n.vx -= n.x * (wide ? 0.03 : 0.07) * alpha;
+        n.vy -= n.y * (wide ? 0.08 : 0.06) * alpha;
       }
     };
-    gravity.initialize = (ns: any[]) => { pts = ns; };
-    fg.d3Force("gravity", gravity);
-    fg.d3ReheatSimulation();
-  }, [repelStrength, linkDistance, filteredData]);
+    spread.nodes = [];
+    spread.initialize = (ns: any[]) => { spread.nodes = ns.filter((n) => !n.__loose); };
+
+    // Runs on positions, after the other forces, so it holds even when the layout is nearly still
+    const collide: any = () => {
+      const ns = collide.nodes;
+      for (let i = 0; i < ns.length; i++)
+        for (let j = i + 1; j < ns.length; j++) {
+          const a = ns[i], b = ns[j];
+          const gap = a.type === "article" || b.type === "article" ? 3 : 26;
+          const min = r(a) + r(b) + gap;
+          const dx = b.x - a.x || 0.01, dy = b.y - a.y || 0.01;
+          if (Math.abs(dx) >= min || Math.abs(dy) >= min) continue;
+          const d = Math.hypot(dx, dy);
+          if (d >= min) continue;
+          const push = ((min - d) / d) * 0.4;
+          a.x -= dx * push; a.y -= dy * push;
+          b.x += dx * push; b.y += dy * push;
+        }
+    };
+    collide.nodes = [];
+    collide.initialize = (ns: any[]) => { collide.nodes = ns.filter((n) => !n.__loose); };
+
+    const park: any = () => {
+      const { loose, rest } = park;
+      if (!loose.length) return;
+      let left = 0, right = 0, bottom = -Infinity;
+      for (const n of rest) {
+        left = Math.min(left, n.x); right = Math.max(right, n.x); bottom = Math.max(bottom, n.y + r(n));
+      }
+      const cols = Math.min(loose.length, Math.max(Math.ceil(Math.sqrt(loose.length * 0.6)), Math.floor((right - left) / LOOSE_CELL.w), 1));
+      const top = rest.length ? bottom + 60 : (-Math.ceil(loose.length / cols) * LOOSE_CELL.h) / 2;
+      loose.forEach((n: any, i: number) => {
+        n.x = (left + right) / 2 + ((i % cols) - (cols - 1) / 2) * LOOSE_CELL.w;
+        n.y = top + Math.floor(i / cols) * LOOSE_CELL.h;
+        n.vx = n.vy = 0;
+      });
+    };
+    park.loose = []; park.rest = [];
+    park.initialize = (ns: any[]) => {
+      park.loose = ns.filter((n) => n.__loose);
+      park.rest = ns.filter((n) => !n.__loose);
+    };
+
+    const apply = () => {
+      const fg = fgRef.current;
+      if (!fg) { retry = setTimeout(apply, 100); return; }
+      fg.d3Force("charge")?.strength((n: any) => (n.__loose ? 0 : n.type === "article" ? repelStrength * 0.15 : repel));
+      fg.d3Force("link")?.distance((l: any) => r(node(l.source)) + r(node(l.target)) + linkDistance * (l.kind === "co" ? 1.1 : 0.5));
+      fg.d3Force("link")?.strength((l: any) => (l.kind === "co" ? Math.min(0.3, 0.08 + 0.01 * (l.w || 1)) : 0.7));
+      fg.d3Force("center", null); // the pull below centres the graph; this one would drag the parked rows along
+      fg.d3Force("gravity", spread);
+      fg.d3Force("collide", collide);
+      fg.d3Force("park", park);
+      fg.d3ReheatSimulation();
+    };
+    apply();
+    return () => clearTimeout(retry);
+  }, [repelStrength, linkDistance, nodeScale, filteredData, nodeById, wide, isListView]);
 
   // When hops changes and no node is selected, auto-select the most-connected node
   useEffect(() => {
@@ -340,17 +422,22 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
           .sort((a, b) => (hubRank.get(a) ?? 1e9) - (hubRank.get(b) ?? 1e9))[0];
         if (hubId) setExpanded((e) => (e.includes(hubId) ? e : [...e, hubId]));
       }
-      if (fly) {
+      if (!fly) return;
+      if (node.type === "tag") {
+        fitPending.current = true;
+        setTimeout(() => fitView(), 600);
+      } else {
+        fitPending.current = false;
         setTimeout(() => {
           const live = nodeById.get(node.id);
           if (live && typeof live.x === "number" && fgRef.current) {
             fgRef.current.centerAt(live.x, live.y, 900);
-            fgRef.current.zoom(node.type === "tag" ? 2.2 : 3, 900);
+            fgRef.current.zoom(3, 900);
           }
         }, 350);
       }
     },
-    [adjacencyMap, hubRank, nodeById]
+    [adjacencyMap, hubRank, nodeById, fitView]
   );
 
   const selectTopic = useCallback(
@@ -359,16 +446,10 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
       setPinned([]);
       const node = id ? nodeById.get(id) : null;
       setSelectedNode(node || null);
-      setTimeout(() => {
-        if (!fgRef.current) return;
-        if (!node) return fgRef.current.zoomToFit(700, 40);
-        const near = new Set([node.id, ...(relatedOf.get(node.id) || []).slice(0, RELATED_LIMIT).map(([o]) => o)]);
-        fgRef.current.zoomToFit(700, 50, (n: any) => near.has(n.id));
-        // a few close neighbours would otherwise fill the canvas with huge dots
-        setTimeout(() => fgRef.current?.zoom() > 2.2 && fgRef.current.zoom(2.2, 300), 750);
-      }, 500);
+      fitPending.current = true;
+      setTimeout(() => fitView(), 500);
     },
-    [nodeById, relatedOf]
+    [nodeById, fitView]
   );
 
   // Search: Enter spotlights the best match (hubs first)
@@ -392,7 +473,9 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
     setSearchQuery("");
     setLocalGraphHops(null);
     setActiveCategory(null);
-    setTimeout(() => fgRef.current?.zoomToFit(700, 40), 450);
+    setShowAll(false);
+    fitPending.current = true;
+    setTimeout(() => fitView(), 450);
   };
 
   // Which nodes stay lit when something is selected
@@ -425,9 +508,7 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
       ctx.globalAlpha = k;
 
       const isArticle = node.type === "article";
-      const baseR = isArticle
-        ? 3.2 * nodeScale
-        : Math.max(4, Math.min(22, Math.sqrt(node.degree + 1) * 2.8)) * nodeScale;
+      const baseR = radiusOf(node, nodeScale);
       const radius = baseR * (0.35 + 0.65 * k);
 
       ctx.beginPath();
@@ -463,43 +544,72 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
         }
       }
 
-      // Labels: only the biggest hubs when zoomed out; more as you zoom in; articles on demand
-      const rank = isArticle ? 1e9 : hubRank.get(node.id) ?? 1e9;
-      const labelBudget = 24 + 18 * globalScale * globalScale;
-      const shouldShowLabel =
-        k > 0.6 &&
-        !(isDimmed && !matchesSearch) &&
-        (isHovered ||
-          isSelected ||
-          matchesSearch ||
-          (!isArticle && rank < labelBudget) ||
-          (isArticle && (globalScale > 2.6 || (focusIds && inFocus && globalScale > 1.6))));
+      ctx.globalAlpha = 1;
+    },
+    [hoverNode, selectedNode, searchQuery, adjacencyMap, coNeighbors, nodeScale, focusIds]
+  );
 
-      if (shouldShowLabel) {
-        const fontSize = Math.max(9, 12 / globalScale);
-        ctx.font = `${fontSize}px 'IBM Plex Sans Thai', sans-serif`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
+  // Names go on top of every bubble, most important first; one that would cover
+  // another name or bubble is moved to another side, or left out until you zoom in.
+  const drawLabels = useCallback(
+    (ctx: CanvasRenderingContext2D, scale: number) => {
+      const now = performance.now();
+      const q = searchQuery.trim().toLowerCase();
+      const forced = (n: any) => n.id === hoverNode?.id || n.id === selectedNode?.id;
+      const wanted = filteredData.nodes
+        .filter((n: any) => {
+          if (typeof n.x !== "number") return false;
+          if (forced(n)) return true;
+          if (hoverNode && !adjacencyMap.get(hoverNode.id)?.has(n.id) && !coNeighbors.get(hoverNode.id)?.has(n.id)) return false;
+          if (q && !selectedNode && !n.name.toLowerCase().includes(q)) return false;
+          return n.type === "tag" || scale > 2.6 || (!!focusIds?.has(n.id) && scale > 1.6);
+        })
+        .sort((a: any, b: any) => Number(forced(b)) - Number(forced(a)) || (hubRank.get(a.id) ?? 1e9) - (hubRank.get(b.id) ?? 1e9));
 
-        const full = cleanName(node.name);
-        const labelText = full.length > 26 ? full.slice(0, 24) + "…" : full;
-        const textY = node.y + radius + fontSize / 1.5 + 1;
+      const size = 12 / scale, pad = 3 / scale, h = size + 2 * pad;
+      ctx.font = `${size}px 'IBM Plex Sans Thai', sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const placed: number[][] = [];
+      const fg = fgRef.current;
+      if (!fg) return;
+      const from = fg.screen2GraphCoords(0, 0), to = fg.screen2GraphCoords(dimensions.width, dimensions.height);
 
-        const textWidth = ctx.measureText(labelText).width;
+      for (const n of wanted) {
+        const full = cleanName(n.name);
+        const text = full.length > 26 ? full.slice(0, 24) + "…" : full;
+        const w = ctx.measureText(text).width + 2 * pad;
+        const r = radiusOf(n, nodeScale) + pad / 2;
+        const side = r + w / 2, up = r + h / 2, slant = r * 0.7;
+        const spots = [
+          [n.x, n.y + up], [n.x, n.y - up], [n.x + side, n.y], [n.x - side, n.y],
+          [n.x + slant + w / 2, n.y + slant + h / 2], [n.x - slant - w / 2, n.y + slant + h / 2],
+          [n.x + slant + w / 2, n.y - slant - h / 2], [n.x - slant - w / 2, n.y - slant - h / 2],
+        ];
+        const clear = ([x, y]: number[]) =>
+          x - w / 2 >= from.x && x + w / 2 <= to.x && y - h / 2 >= from.y && y + h / 2 <= to.y &&
+          placed.every(([px, py, pw]) => Math.abs(x - px) >= (w + pw) / 2 || Math.abs(y - py) >= h);
+        const covers = ([x, y]: number[]) =>
+          filteredData.nodes.reduce((sum: number, o: any) => {
+            if (o === n || typeof o.x !== "number") return sum;
+            const dx = Math.max(0, Math.abs(o.x - x) - w / 2), dy = Math.max(0, Math.abs(o.y - y) - h / 2);
+            return sum + Math.max(0, radiusOf(o, nodeScale) - Math.hypot(dx, dy));
+          }, 0);
+        const free = (p: number[]) => clear(p) && covers(p) === 0;
+        // the biggest topics, and those tied to the chosen one, may cover a small bubble rather than go unnamed
+        const major = n.type === "tag" && ((hubRank.get(n.id) ?? 1e9) < 15 || !!(selectedNode && focusIds?.has(n.id)));
+        const spot = spots.find(free) ?? (major ? spots.filter(clear).sort((a, b) => covers(a) - covers(b))[0] : null) ?? (forced(n) ? spots[0] : null);
+        if (!spot) continue;
+        placed.push([spot[0], spot[1], w]);
+        ctx.globalAlpha = ease((now - (n.__t0 ?? 0)) / 650);
         ctx.fillStyle = "rgba(21,21,20,0.85)";
-        ctx.fillRect(
-          node.x - textWidth / 2 - 3 / globalScale,
-          textY - fontSize / 2 - 1 / globalScale,
-          textWidth + 6 / globalScale,
-          fontSize + 2 / globalScale
-        );
-
-        ctx.fillStyle = isSelected ? "#C9A87C" : "#ECE8E1";
-        ctx.fillText(labelText, node.x, textY);
+        ctx.fillRect(spot[0] - w / 2, spot[1] - h / 2, w, h);
+        ctx.fillStyle = n.id === selectedNode?.id ? "#C9A87C" : "#ECE8E1";
+        ctx.fillText(text, spot[0], spot[1]);
       }
       ctx.globalAlpha = 1;
     },
-    [hoverNode, selectedNode, searchQuery, adjacencyMap, coNeighbors, nodeScale, focusIds, hubRank]
+    [filteredData, hoverNode, selectedNode, searchQuery, adjacencyMap, coNeighbors, nodeScale, focusIds, hubRank, dimensions]
   );
 
 
@@ -543,7 +653,7 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
           </button>
           <button
             type="button"
-            onClick={() => setIsListView(!isListView)}
+            onClick={() => { fitPending.current = true; setIsListView(!isListView); }}
             className="outline-button whitespace-nowrap flex items-center gap-1.5 border border-[var(--line)] px-3 py-1.5 font-mono text-xs text-[var(--gold)] hover:border-[var(--gold)] uppercase tracking-wider"
           >
             <Icon name={isListView ? "graph" : "list"} size={13} />
@@ -707,6 +817,8 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
           ref={containerRef}
           className="network relative border border-[var(--line)] bg-[var(--sunken)] rounded-xs overflow-hidden"
           style={{ height: `${dimensions.height}px` }}
+          onWheel={() => { fitPending.current = false; }}
+          onPointerDown={() => { fitPending.current = false; }}
         >
 
           <ForceGraph2D
@@ -717,11 +829,11 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
             backgroundColor="var(--sunken, #151514)"
             autoPauseRedraw={!animating}
             nodeCanvasObject={nodeCanvasObject}
+            onRenderFramePost={drawLabels}
             nodePointerAreaPaint={(node: any, color, ctx) => {
-              const radius = node.type === "article" ? 3.2 * nodeScale : Math.max(4, Math.min(22, Math.sqrt(node.degree + 1) * 2.8)) * nodeScale;
               ctx.fillStyle = color;
               ctx.beginPath();
-              ctx.arc(node.x, node.y, radius + 4, 0, 2 * Math.PI, false);
+              ctx.arc(node.x, node.y, radiusOf(node, nodeScale) + 4, 0, 2 * Math.PI, false);
               ctx.fill();
             }}
             linkColor={(link: any) => {
@@ -751,15 +863,18 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
             onNodeClick={(node: any) => {
               if (selectedNode && selectedNode.id === node.id && node.type === "tag") {
                 // second click on an open hub closes it again
-                setExpanded((e) => e.filter((id) => id !== node.id));
-                setSelectedNode(null);
+                selectTopic(null);
                 return;
               }
               focusNode(node);
             }}
-            onBackgroundClick={() => setSelectedNode(null)}
+            onBackgroundClick={() => selectedNode && selectTopic(null)}
+            onEngineStop={() => {
+              if (fitPending.current) fitView(500);
+              fitPending.current = false;
+            }}
             d3AlphaMin={0.001}
-            d3AlphaDecay={0.025}
+            d3AlphaDecay={0.04}
             d3VelocityDecay={0.35}
           />
 
@@ -774,7 +889,7 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
             >+</button>
             <button
               type="button"
-              onClick={() => fgRef.current?.zoomToFit(600, 24)}
+              onClick={() => fitView(600)}
               className="w-7 h-7 flex items-center justify-center font-mono text-[8px] text-[var(--muted)] bg-[var(--raised)]/90 border border-[var(--line)] hover:border-[var(--gold)] uppercase tracking-wider transition-colors"
               aria-label="Fit all"
             >fit</button>
@@ -787,7 +902,8 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
           </div>
 
           {/* Node size quick controls */}
-          <div className="absolute top-3 left-3 z-20 bg-[var(--raised)]/90 border border-[var(--line)] px-2.5 py-2 flex flex-col gap-1.5">
+          <div className="absolute top-3 left-3 z-20 flex items-start gap-2">
+          <div className="max-sm:hidden bg-[var(--raised)]/90 border border-[var(--line)] px-2.5 py-2 flex flex-col gap-1.5">
             <span className="font-mono text-[8px] text-[var(--muted)] uppercase tracking-wider">Dot size</span>
             <div className="flex gap-1 items-center">
               <button type="button" onClick={() => setNodeScale((s) => Math.max(0.4, s - 0.2))}
@@ -796,6 +912,17 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
               <button type="button" onClick={() => setNodeScale((s) => Math.min(2.5, s + 0.2))}
                 className="w-5 h-5 flex items-center justify-center font-mono text-xs text-[var(--gold)] border border-[var(--line)] hover:border-[var(--gold)]">+</button>
             </div>
+          </div>
+
+          {!activeCategory && !selectedNode && !localNodeIds && linkedHubs.length > TOP_TOPICS && (
+            <button
+              type="button"
+              onClick={() => setShowAll(!showAll)}
+              className="min-h-[36px] px-3 font-mono text-[11px] text-[var(--gold)] bg-[var(--raised)]/90 border border-[var(--line)] hover:border-[var(--gold)] transition-colors cursor-pointer"
+            >
+              {showAll ? `Show top ${TOP_TOPICS}` : `Show all ${linkedHubs.length} topics`}
+            </button>
+          )}
           </div>
 
           {/* Selected Node Inspector Drawer */}
@@ -855,7 +982,7 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
           )}
 
           {/* Navigation Hint */}
-          <div className="absolute bottom-3 left-3 font-mono text-[9px] uppercase tracking-wider text-[var(--muted)] bg-[var(--sunken)]/80 px-2.5 py-1 border border-[var(--line)] pointer-events-none">
+          <div className="max-sm:hidden absolute bottom-3 left-3 font-mono text-[9px] uppercase tracking-wider text-[var(--muted)] bg-[var(--sunken)]/80 px-2.5 py-1 border border-[var(--line)] pointer-events-none">
             Click a hub to open its articles · Click again to close · Scroll to zoom · Drag to pan
           </div>
         </div>

@@ -2,16 +2,31 @@
 
 import React, { useState, useMemo } from "react";
 import Link from "next/link";
-import { Article, TagHubNote } from "@/lib/content";
 import { Icon } from "@/components/icons";
 import { Thai } from "@/components/thai";
 
-interface IndexDirectoryProps {
-  articles: Article[];
-  tagNotes: TagHubNote[];
+interface IndexArticle {
+  id: string;
+  title: string;
+  titleEn?: string;
 }
 
-export function IndexDirectory({ articles, tagNotes }: IndexDirectoryProps) {
+interface IndexTopic {
+  name: string;
+  slug: string;
+  aliases: string[];
+  type?: string;
+  /** The articles on the topic's own page. */
+  articleIds: string[];
+}
+
+interface IndexDirectoryProps {
+  articles: IndexArticle[];
+  notes: IndexTopic[];
+  tags: IndexTopic[];
+}
+
+export function IndexDirectory({ articles, notes, tags }: IndexDirectoryProps) {
   const tabs = ["Keywords", "People", "Places", "Tags", "Titles"] as const;
   type TabType = (typeof tabs)[number];
 
@@ -20,28 +35,7 @@ export function IndexDirectory({ articles, tagNotes }: IndexDirectoryProps) {
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [selectedLetter, setSelectedLetter] = useState<string | null>(null);
 
-  // Group tag notes by type
-  const categorizedNotes = useMemo(() => {
-    const people = tagNotes.filter((n) => n.type === "person");
-    const places = tagNotes.filter((n) => n.type === "place");
-    const concepts = tagNotes.filter((n) => n.type === "concept" || (!n.type && currentTab === "Keywords"));
-
-    // Extract all tags from articles
-    const allTagsMap = new Map<string, Article[]>();
-    for (const a of articles) {
-      for (const t of a.frontmatter.tags) {
-        if (!allTagsMap.has(t)) allTagsMap.set(t, []);
-        allTagsMap.get(t)!.push(a);
-      }
-    }
-
-    return {
-      people,
-      places,
-      concepts,
-      allTagsMap,
-    };
-  }, [tagNotes, articles, currentTab]);
+  const articleById = useMemo(() => new Map(articles.map((a) => [a.id, a])), [articles]);
 
   // Clean initial extractor: handles digits (#), Thai consonants (skipping leading vowels), and Latin A-Z
   const getInitial = (text: string): string => {
@@ -70,67 +64,35 @@ export function IndexDirectory({ articles, tagNotes }: IndexDirectoryProps) {
   const entries = useMemo(() => {
     if (currentTab === "Titles") {
       return articles.map((a) => {
-        const initial = getInitial(a.frontmatter.title_th);
         return {
           key: a.id,
-          label: a.frontmatter.title_th,
-          subLabel: a.frontmatter.title_en,
-          initial,
+          label: a.title,
+          subLabel: a.titleEn,
+          initial: getInitial(a.title),
           articles: [a],
           href: `/article/${a.id}`,
         };
       });
     }
 
-    if (currentTab === "Tags") {
-      const result: Array<{
-        key: string;
-        label: string;
-        subLabel?: string;
-        initial: string;
-        articles: Article[];
-        href: string;
-      }> = [];
-
-      categorizedNotes.allTagsMap.forEach((arts, tag) => {
-        const initial = getInitial(tag);
-        result.push({
-          key: tag,
-          label: tag,
-          initial,
-          articles: arts,
-          href: `/keyword/${encodeURIComponent(tag)}`,
-        });
-      });
-      return result;
-    }
-
-    // Tag notes (Keywords / People / Places)
-    let sourceNotes = tagNotes;
+    let topics = currentTab === "Tags" ? tags : notes;
     if (currentTab === "People") {
-      sourceNotes = categorizedNotes.people.length > 0 ? categorizedNotes.people : tagNotes.slice(0, 10);
+      const people = notes.filter((n) => n.type === "person");
+      topics = people.length > 0 ? people : notes.slice(0, 10);
     } else if (currentTab === "Places") {
-      sourceNotes = categorizedNotes.places.length > 0 ? categorizedNotes.places : tagNotes.slice(5, 15);
+      const places = notes.filter((n) => n.type === "place");
+      topics = places.length > 0 ? places : notes.slice(5, 15);
     }
 
-    return sourceNotes.map((note) => {
-      const initial = getInitial(note.title);
-      const matchingArticles = articles.filter(
-        (a) =>
-          a.frontmatter.tags.some((t) => t.toLowerCase() === note.title.toLowerCase()) ||
-          a.content.includes(note.title)
-      );
-
-      return {
-        key: note.slug,
-        label: note.title,
-        subLabel: note.aliases.length > 0 ? note.aliases.join(", ") : undefined,
-        initial,
-        articles: matchingArticles,
-        href: `/keyword/${encodeURIComponent(note.slug)}`,
-      };
-    });
-  }, [currentTab, articles, tagNotes, categorizedNotes]);
+    return topics.map((t) => ({
+      key: t.slug,
+      label: t.name,
+      subLabel: t.aliases.length > 0 ? t.aliases.join(", ") : undefined,
+      initial: getInitial(t.name),
+      articles: t.articleIds.map((id) => articleById.get(id)!),
+      href: `/keyword/${encodeURIComponent(t.slug)}`,
+    }));
+  }, [currentTab, articles, notes, tags, articleById]);
 
   // Distinct initial letters available in current tab
   const availableLetters = useMemo(() => {
@@ -296,7 +258,7 @@ export function IndexDirectory({ articles, tagNotes }: IndexDirectoryProps) {
                             >
                               <div className="meta font-mono text-xs text-[var(--gold)]">{art.id}</div>
                               <strong className="font-thai text-[var(--text)] font-normal text-sm sm:text-base leading-relaxed">
-                                <Thai>{art.frontmatter.title_th}</Thai>
+                                <Thai>{art.title}</Thai>
                               </strong>
                               <span className="font-mono text-xs text-[var(--gold)] flex items-center gap-1.5 uppercase whitespace-nowrap">
                                 Read article <Icon name="arrow" size={12} />

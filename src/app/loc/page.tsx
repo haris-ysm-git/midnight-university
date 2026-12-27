@@ -1,9 +1,15 @@
+import type { Metadata } from "next";
 import React from "react";
 import Link from "next/link";
 import { getLOCFiles } from "@/lib/content";
 import { computeVolumeInfo } from "@/lib/volume-gradient";
 
 export const dynamic = "force-static";
+
+export const metadata: Metadata = {
+  title: "สารบัญบทความ — List of Contents | Midnight University",
+  description: "สารบัญบทความทั้งหมดในคลังมหาวิทยาลัยเที่ยงคืน แบ่งตามเล่ม",
+};
 
 export default function LOCIndexPage() {
   const volumes = getLOCFiles();

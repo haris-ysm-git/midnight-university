@@ -1,4 +1,5 @@
-import { getHubArticles } from "@/lib/backlinks";
+import type { Metadata } from "next";
+import { getHubArticles, getTopicName } from "@/lib/backlinks";
 import { getAllTagNotes, getAllArticles, slugify, resolveObsidianLinks } from "@/lib/content";
 import { notFound } from "next/navigation";
 import { MDXRemote } from "next-mdx-remote/rsc";
@@ -26,6 +27,16 @@ export async function generateStaticParams() {
   return Array.from(tagSet).map((slug) => ({ slug }));
 }
 
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const name = getTopicName(decodeURIComponent((await params).slug).replace(/-/g, " "));
+  const count = getHubArticles(name).articles.length;
+  if (count === 0) return {};
+  return {
+    title: `${name} | Midnight University`,
+    description: `${count} บทความที่เกี่ยวข้องกับ ${name} ในคลังมหาวิทยาลัยเที่ยงคืน`,
+  };
+}
+
 export default async function KeywordHubPage({ params }: Props) {
   const { slug } = await params;
   const decodedSlug = decodeURIComponent(slug).replace(/-/g, " ");
@@ -42,6 +53,9 @@ export default async function KeywordHubPage({ params }: Props) {
       n.aliases.some((a) => a.toLowerCase() === decodedSlug.toLowerCase())
   );
 
+  // Not a topic: no note and no article uses it.
+  if (hubData.articles.length === 0 && !note) notFound();
+
   let renderedNoteBody: React.ReactNode = null;
   if (note && note.body && note.body.trim().length > 0) {
     const resolved = resolveObsidianLinks(note.body, allArticles);
@@ -57,16 +71,15 @@ export default async function KeywordHubPage({ params }: Props) {
     );
   }
 
-  // If both articles and note body are empty and not found
-  if (hubData.articles.length === 0 && !note) {
-    // We still render the hub page showing empty state rather than 404
-  }
-
   return (
     <main className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <KeywordHubClient
-        hubData={hubData}
-        note={note}
+        title={note?.title || hubData.keyword}
+        aliases={note?.aliases ?? []}
+        type={note?.type}
+        articles={hubData.articles.map((a) => ({ id: a.sourceId, title: a.sourceTitle, titleEn: a.sourceTitleEn }))}
+        quotes={hubData.contextSnippets.map((q) => ({ id: q.articleId, text: q.snippet }))}
+        related={hubData.coOccurringKeywords.map((k) => ({ name: k.tag, slug: k.slug, articleIds: k.articleIds }))}
         renderedNoteBody={renderedNoteBody}
       />
     </main>

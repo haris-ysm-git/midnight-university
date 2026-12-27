@@ -1,4 +1,5 @@
 import { getAllArticles, getAllTagNotes } from "./content";
+import { getHubArticles, getTopicName } from "./backlinks";
 import { CATEGORIES, getCategoryForTag } from "./categories";
 
 export interface GraphNode {
@@ -49,42 +50,21 @@ export function getGraphDataset(): GraphDataset {
   const articles = getAllArticles();
   const tagNotes = getAllTagNotes();
 
-  // Aggregate articles per tag
+  const byId = new Map(articles.map((a) => [a.id, a]));
+
+  // Topics used as tags, then topics that only have a note. Counted as on their own pages.
+  const tagged = new Set(articles.flatMap((a) => a.frontmatter.tags.map(getTopicName)));
   const tagMap = new Map<string, Array<{ id: string; title: string; date: string }>>();
+  const topicsOf = new Map<string, string[]>(articles.map((a) => [a.id, []]));
 
-  for (const a of articles) {
-    for (const tag of a.frontmatter.tags) {
-      const cleanTag = tag.trim();
-      if (!tagMap.has(cleanTag)) {
-        tagMap.set(cleanTag, []);
-      }
-      tagMap.get(cleanTag)!.push({
-        id: a.id,
-        title: a.frontmatter.title_th,
-        date: a.frontmatter.date,
-      });
-    }
-  }
-
-  // Also include tag notes with references
-  for (const note of tagNotes) {
-    if (!tagMap.has(note.title)) {
-      const matching = articles.filter(
-        (a) =>
-          a.content.includes(note.title) ||
-          note.aliases.some((alias) => a.content.includes(alias))
-      );
-      if (matching.length > 0) {
-        tagMap.set(
-          note.title,
-          matching.map((m) => ({
-            id: m.id,
-            title: m.frontmatter.title_th,
-            date: m.frontmatter.date,
-          }))
-        );
-      }
-    }
+  for (const topic of new Set([...tagged, ...tagNotes.map((n) => getTopicName(n.title))])) {
+    const found = getHubArticles(topic).articles.map((a) => byId.get(a.sourceId)!);
+    if (found.length === 0) continue;
+    tagMap.set(
+      topic,
+      found.map((a) => ({ id: a.id, title: a.frontmatter.title_th, date: a.frontmatter.date }))
+    );
+    if (tagged.has(topic)) for (const a of found) topicsOf.get(a.id)!.push(topic);
   }
 
   // Build Graph Nodes and Links for Obsidian-style force-graph
@@ -114,20 +94,12 @@ export function getGraphDataset(): GraphDataset {
       type: "article",
       category: primaryCat.name,
       color: primaryCat.color,
-      degree: a.frontmatter.tags.length,
+      degree: topicsOf.get(a.id)!.length,
       articleId: a.id,
       date: a.frontmatter.date,
     });
 
-    for (const tag of a.frontmatter.tags) {
-      const cleanTag = tag.trim();
-      if (nodeMap.has(cleanTag)) {
-        links.push({
-          source: a.id,
-          target: cleanTag,
-        });
-      }
-    }
+    for (const topic of topicsOf.get(a.id)!) links.push({ source: a.id, target: topic });
   }
 
   const nodes = Array.from(nodeMap.values());

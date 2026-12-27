@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { getLOCBySlug, getLOCFiles, toListing } from "@/lib/content";
 import { notFound } from "next/navigation";
 import { VolumeLedgerClient } from "@/components/loc/volume-ledger-client";
@@ -11,6 +12,12 @@ export async function generateStaticParams() {
   return volumes.map((vol) => ({
     slug: vol.slug,
   }));
+}
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const volume = getLOCBySlug(decodeURIComponent((await params).slug));
+  if (!volume) return {};
+  return { title: `สารบัญ ${volume.slug.replace("List of Content ", "")} | Midnight University` };
 }
 
 export default async function LOCVolumePage({ params }: Props) {
