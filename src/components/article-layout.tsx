@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { Article } from "@/lib/content";
-import { Backlink } from "@/lib/backlinks";
+import type { Backlink, TagLink } from "@/lib/backlinks";
 import { DitherImage } from "@/components/reader/dither-image";
 import { ParsedZoneData } from "@/lib/zone-parser";
 import { splitGoBackLine, type GoBackLink } from "@/lib/go-back-line";
@@ -14,10 +14,10 @@ import { ReaderTOC } from "./reader/reader-toc";
 import { ReadingSettingsPanel } from "./reader/reading-settings-panel";
 import { Icon } from "@/components/icons";
 import { Thai } from "@/components/thai";
-import { getCategoryForTag } from "@/lib/categories";
 
 interface ArticleLayoutProps {
   article: Article;
+  tags: TagLink[];
   backlinks: Backlink[];
   zones: ParsedZoneData;
   goBackLinks?: GoBackLink[];
@@ -45,6 +45,7 @@ function GoBack({ link }: { link: GoBackLink }) {
 
 export function ArticleLayout({
   article,
+  tags,
   backlinks,
   zones,
   goBackLinks = [],
@@ -164,21 +165,14 @@ export function ArticleLayout({
           )}
 
           {/* Tags */}
-          {frontmatter.tags.length > 0 && (
+          {tags.length > 0 && (
             <div className="tag-list mt-8">
-              {frontmatter.tags.map((tag) => {
-                const cat = getCategoryForTag(tag);
-                return (
-                  <Link
-                    key={tag}
-                    href={`/keyword/${encodeURIComponent(tag)}`}
-                    style={{ borderColor: `${cat.color}40`, color: cat.color }}
-                  >
-                    <span className="opacity-70 mr-1">{cat.glyph}</span>
-                    {tag}
-                  </Link>
-                );
-              })}
+              {tags.map((tag) => (
+                <Link key={tag.label} href={tag.href} style={{ borderColor: `${tag.color}40`, color: tag.color }}>
+                  <span className="opacity-70 mr-1">{tag.glyph}</span>
+                  {tag.label}
+                </Link>
+              ))}
             </div>
           )}
         </header>

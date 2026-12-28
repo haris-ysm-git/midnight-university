@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { GraphNode } from "@/lib/graph-data";
+import { topicHref } from "@/lib/slug";
 
 export const RELATED_LIMIT = 10;
 
@@ -115,7 +116,7 @@ export function TopicExplorer({ topics, articles, category, selected, related, a
               <h2>{selected.name}</h2>
               <p className="explorer-hint">
                 {articlesOf(selected.id)?.size ? `${articlesOf(selected.id)!.size} articles` : "No tagged articles yet"} ·{" "}
-                <Link href={`/keyword/${encodeURIComponent(selected.id)}`}>Open its page →</Link>
+                <Link href={topicHref(selected.id)}>Open its page →</Link>
               </p>
               <h3>{related.length ? "Connected topics (shared articles)" : "No shared articles with other topics"}</h3>
               <ol className="explorer-related">

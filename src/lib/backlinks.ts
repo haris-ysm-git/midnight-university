@@ -1,4 +1,6 @@
 import { getAllArticles, getAllTagNotes, slugify, stripMarkdown } from './content';
+import { topicHref } from './slug';
+import { getTopicCategory } from './topics';
 
 export interface Backlink {
   sourceId: string;
@@ -73,6 +75,22 @@ export function getTopicName(tag: string): string {
     }
   }
   return topicNames.get(slugify(tag)) ?? tag.trim();
+}
+
+/** An article's tag as written, with its topic's own page, symbol and colour. */
+export interface TagLink {
+  label: string;
+  href: string;
+  color: string;
+  glyph: string;
+}
+
+export function getTagLinks(tags: string[]): TagLink[] {
+  return tags.map((label) => {
+    const name = getTopicName(label);
+    const { color, glyph } = getTopicCategory(name);
+    return { label, href: topicHref(name), color, glyph };
+  });
 }
 
 const hubCache = new Map<string, HubData>();

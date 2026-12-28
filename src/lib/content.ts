@@ -2,7 +2,10 @@ import fs from 'fs';
 import path from 'path';
 import matter from 'gray-matter';
 import { buildReport } from './build-report';
+import { slugify } from "./slug";
 import { addedNames, formerNames, getTopicType, removedNames, topicNamesWithType, type TopicType } from "./topics";
+
+export { slugify };
 
 export interface ArticleFrontmatter {
   id: string; // ALWAYS string (e.g. '0308', '0126-1')
@@ -61,18 +64,6 @@ const mdArchiveDir = path.join(process.cwd(), 'md_archive');
 const rawMdDir = path.join(mdArchiveDir, '01.RAW MD');
 const tagsDir = path.join(mdArchiveDir, '03.tag');
 const locDir = path.join(mdArchiveDir, '04.LOC');
-
-export function slugify(text: string): string {
-  return text
-    .toString()
-    .toLowerCase()
-    .trim()
-    .replace(/\s+/g, '-')
-    .replace(/[^\p{L}\p{N}\p{M}\-]+/gu, '')
-    .replace(/\-\-+/g, '-')
-    .replace(/^-+/, '')
-    .replace(/-+$/, '');
-}
 
 const currentNames = new Map(Object.entries(formerNames).map(([old, name]) => [slugify(old), name]));
 
@@ -425,12 +416,13 @@ export function resolveObsidianLinks(
   const lines = protectedContent.split(/\r?\n/);
   const processedLines = lines.map((line) => {
     const isHeading = /^#{1,6}\s+/.test(line.trim());
-    return line.replace(/\[\[(.*?)\]\]/g, (_, p1) => {
+    // An escaped bracket just before a link, as in \[[[Saussure]]\], is text and stays
+    return line.replace(/(\\\[)?\[\[(.*?)\]\]/g, (_, bracket = '', p1) => {
       const cleanP1 = p1.replace(/^\[+|\]+$/g, '');
       const parts = cleanP1.split('|');
       const target = parts[0];
       const alias = parts[1];
-      return resolveTarget(target, alias, isHeading);
+      return bracket + resolveTarget(target, alias, isHeading);
     });
   });
 

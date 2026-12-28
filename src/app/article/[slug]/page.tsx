@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { getArticleSnippets } from "@/lib/excerpt";
 import { getArticleById, getArticleBySlug, getAllArticles, resolveObsidianLinks, toListing } from "@/lib/content";
-import { getBacklinksFor } from "@/lib/backlinks";
+import { getBacklinksFor, getTagLinks } from "@/lib/backlinks";
 import { parseArticleZones } from "@/lib/zone-parser";
 import { goBackLinksFor, linkGoBackLines, unshownGoBackLinks } from "@/lib/go-back-links";
 import { ArticleLayout } from "@/components/article-layout";
@@ -78,6 +78,7 @@ export default async function ArticlePage({ params }: Props) {
   return (
     <ArticleLayout
       article={toListing(article)}
+      tags={getTagLinks(article.frontmatter.tags)}
       backlinks={backlinks}
       zones={zones}
       goBackLinks={goBackLinks}

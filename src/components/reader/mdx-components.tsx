@@ -4,6 +4,13 @@ import { slugifyHeading } from "@/lib/zone-parser";
 import { Icon } from "@/components/icons";
 import { DitherImage } from "./dither-image";
 
+/** The words inside a heading, also when part of it is bold or a link. */
+function textOf(node: any): string {
+  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  return node?.props ? textOf(node.props.children) : "";
+}
+
 export function getMdxComponents() {
   return {
     h1: (props: any) => {
@@ -12,7 +19,7 @@ export function getMdxComponents() {
     },
 
     h2: (props: any) => {
-      const text = String(props.children || "");
+      const text = textOf(props.children);
       const slug = slugifyHeading(text);
       return (
         <h2 id={slug} className="scroll-mt-24 group flex items-baseline gap-2 font-serif font-medium text-[24px] leading-[1.5] mt-[2.2em] mb-[0.8em] text-[var(--text)]">
@@ -29,7 +36,7 @@ export function getMdxComponents() {
     },
 
     h3: (props: any) => {
-      const text = String(props.children || "");
+      const text = textOf(props.children);
       const slug = slugifyHeading(text);
       return (
         <h3 id={slug} className="scroll-mt-24 group flex items-baseline gap-2 font-serif font-medium text-[24px] leading-[1.5] mt-[2.2em] mb-[0.8em] text-[var(--text)]">
@@ -46,7 +53,7 @@ export function getMdxComponents() {
     },
 
     h4: (props: any) => {
-      const text = String(props.children || "");
+      const text = textOf(props.children);
       const slug = slugifyHeading(text);
       return (
         <h4 id={slug} className="scroll-mt-24 group flex items-baseline gap-2">

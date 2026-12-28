@@ -1,17 +1,67 @@
 "use client";
 
-import React, { useState, useMemo, useEffect, useCallback, useRef } from "react";
+import React, { useState, useMemo, useEffect, useCallback, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Article } from "@/lib/content";
-import { getCategoryForTag } from "@/lib/categories";
+import { feedYear, type FeedDetail, type FeedRow, type PackedFeedRow } from "@/lib/feed";
+import { TOPIC_CATEGORIES } from "@/lib/topics";
 import { Icon } from "@/components/icons";
 import { Thai } from "@/components/thai";
 
 interface FeedViewProps {
-  articles: Article[];
+  rows: PackedFeedRow[];
 }
 
-export function FeedView({ articles }: FeedViewProps) {
+/** Rows in the page as sent; the rest appear as soon as the page starts. */
+const FIRST_ROWS = 60;
+const ROW_HEIGHT = 73;
+
+const never = () => () => {};
+
+/** What an opened row shows, loaded a year at a time. */
+function FeedDetails({ row }: { row: FeedRow }) {
+  const [detail, setDetail] = useState<FeedDetail | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let open = true;
+    fetch(`/feed-detail/${feedYear(row.date)}`)
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((all: Record<string, FeedDetail>) => open && setDetail(all[row.id]))
+      .catch(() => open && setFailed(true));
+    return () => {
+      open = false;
+    };
+  }, [row]);
+
+  return (
+    <div className="feed-detail">
+      {detail?.titleEn && <em>{detail.titleEn}</em>}
+      {detail?.text && (
+        <p>
+          <Thai>{detail.text}</Thai>
+        </p>
+      )}
+      {detail && detail.tags.length > 0 && (
+        <div className="tag-list">
+          {detail.tags.map((tag) => (
+            <Link key={tag.label} href={tag.href}>
+              {tag.label}
+            </Link>
+          ))}
+        </div>
+      )}
+      <div className="meta">{detail ? detail.info : failed ? "Summary could not be loaded" : "Loading…"}</div>
+      <Link href={`/article/${row.id}`} className="text-link">
+        Read <Icon name="arrow" />
+      </Link>
+    </div>
+  );
+}
+
+export function FeedView({ rows }: FeedViewProps) {
+  const articles = useMemo<FeedRow[]>(() => rows.map(([id, title, date, group]) => ({ id, title, date, group })), [rows]);
+  // False only for the page as sent. Coming back from an article shows every row at once, so the place is kept.
+  const showAll = useSyncExternalStore(never, () => true, () => false);
   const [mode, setMode] = useState<"list" | "calendar" | "timeline">("list");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [flashYear, setFlashYear] = useState<number | null>(null);
@@ -19,12 +69,12 @@ export function FeedView({ articles }: FeedViewProps) {
 
   // Group articles by year
   const { yearGroups, years, monthDensity } = useMemo(() => {
-    const groups = new Map<number, Article[]>();
+    const groups = new Map<number, FeedRow[]>();
     const densityMap = new Map<string, number>();
 
     for (const a of articles) {
-      const year = parseInt(a.frontmatter.date.substring(0, 4), 10) || 0; // 0 = undated, sorts last
-      const month = parseInt(a.frontmatter.date.substring(5, 7), 10) - 1 || 0;
+      const year = parseInt(a.date.substring(0, 4), 10) || 0; // 0 = undated, sorts last
+      const month = parseInt(a.date.substring(5, 7), 10) - 1 || 0;
 
       if (!groups.has(year)) {
         groups.set(year, []);
@@ -41,7 +91,7 @@ export function FeedView({ articles }: FeedViewProps) {
 
     // Sort articles within each year descending
     for (const y of sortedYears) {
-      groups.get(y)!.sort((a, b) => (a.frontmatter.date < b.frontmatter.date ? 1 : -1));
+      groups.get(y)!.sort((a, b) => (a.date < b.date ? 1 : -1));
     }
 
     return {
@@ -51,11 +101,11 @@ export function FeedView({ articles }: FeedViewProps) {
     };
   }, [articles]);
 
-  const scrollToYear = useCallback((year: number) => {
+  const scrollToYear = useCallback((year: number, atOnce = false) => {
     const el = document.getElementById(`year-${year}`);
     if (!el) return;
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    el.scrollIntoView({ behavior: prefersReducedMotion ? "auto" : "smooth", block: "start" });
+    el.scrollIntoView({ behavior: atOnce || prefersReducedMotion ? "instant" : "smooth", block: "start" });
     history.replaceState(null, "", `#year-${year}`);
     if (!prefersReducedMotion) {
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
@@ -77,13 +127,23 @@ export function FeedView({ articles }: FeedViewProps) {
       const year = parseInt(hash.replace("#year-", ""), 10);
       if (!isNaN(year)) {
         setMode("list");
-        requestAnimationFrame(() => requestAnimationFrame(() => scrollToYear(year)));
+        // At once: a smooth scroll can be dropped while the page is still filling in
+        requestAnimationFrame(() => requestAnimationFrame(() => scrollToYear(year, true)));
       }
     }
     return () => {
       if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
     };
   }, [scrollToYear]);
+
+  // How many rows each year shows
+  const shown = new Map<number, number>();
+  let left = showAll ? Infinity : FIRST_ROWS;
+  for (const year of years) {
+    const n = Math.min(left, yearGroups.get(year)!.length);
+    shown.set(year, n);
+    left -= n;
+  }
 
   return (
     <main className="standard-page">
@@ -197,10 +257,9 @@ export function FeedView({ articles }: FeedViewProps) {
                   </div>
                 </div>
 
-                {list.map((a) => {
+                {list.slice(0, shown.get(year)).map((a) => {
                   const isExpanded = expandedId === a.id;
-                  const primaryTag = a.frontmatter.tags[0] || "Other";
-                  const cat = getCategoryForTag(primaryTag);
+                  const group = TOPIC_CATEGORIES[a.group];
 
                   return (
                     <article
@@ -212,55 +271,26 @@ export function FeedView({ articles }: FeedViewProps) {
                         className="feed-summary"
                         onClick={() => setExpandedId(isExpanded ? null : a.id)}
                       >
-                        <time>{a.frontmatter.date.substring(5) || "—"}</time>
+                        <time>{a.date.substring(5) || "—"}</time>
                         <div className="meta">{a.id}</div>
                         <h3>
-                          <Thai>{a.frontmatter.title_th}</Thai>
+                          <Thai>{a.title}</Thai>
                         </h3>
                         <span
                           className="tag-dot"
-                          style={{ backgroundColor: cat.color }}
-                          title={cat.name}
+                          style={{ backgroundColor: group?.color ?? "#9a958e" }}
+                          title={group?.name ?? "Other"}
                         />
                         <Icon name="chevron" />
                       </button>
 
-                      {isExpanded && (
-                        <div className="feed-detail">
-                          {a.frontmatter.title_en && (
-                            <em>{a.frontmatter.title_en}</em>
-                          )}
-                          {a.frontmatter.description && (
-                            <p>
-                              <Thai>{a.frontmatter.description}</Thai>
-                            </p>
-                          )}
-                          {a.frontmatter.tags.length > 0 && (
-                            <div className="tag-list">
-                              {a.frontmatter.tags.map((tag) => (
-                                <Link
-                                  key={tag}
-                                  href={`/keyword/${encodeURIComponent(tag)}`}
-                                >
-                                  {tag}
-                                </Link>
-                              ))}
-                            </div>
-                          )}
-                          <div className="meta">
-                            {a.frontmatter.reading_time} · {a.frontmatter.author || "Midnight University"}
-                          </div>
-                          <Link
-                            href={`/article/${a.id}`}
-                            className="text-link"
-                          >
-                            Read <Icon name="arrow" />
-                          </Link>
-                        </div>
-                      )}
+                      {isExpanded && <FeedDetails row={a} />}
                     </article>
                   );
                 })}
+                {list.length > shown.get(year)! && (
+                  <div aria-hidden="true" style={{ height: (list.length - shown.get(year)!) * ROW_HEIGHT }} />
+                )}
               </section>
             );
           })}
@@ -278,7 +308,7 @@ export function FeedView({ articles }: FeedViewProps) {
                 <div>
                   {Array.from({ length: 12 }, (_, m) => {
                     const monthArticles = list.filter(
-                      (a) => parseInt(a.frontmatter.date.substring(5, 7), 10) - 1 === m
+                      (a) => parseInt(a.date.substring(5, 7), 10) - 1 === m
                     );
                     const monthName = new Date(2000, m).toLocaleString("en", {
                       month: "short",
@@ -322,10 +352,10 @@ export function FeedView({ articles }: FeedViewProps) {
                       href={`/article/${a.id}`}
                     >
                       <div className="meta">
-                        {a.id} · {a.frontmatter.date || "undated"}
+                        {a.id} · {a.date || "undated"}
                       </div>
                       <strong>
-                        <Thai>{a.frontmatter.title_th}</Thai>
+                        <Thai>{a.title}</Thai>
                       </strong>
                     </Link>
                   ))}

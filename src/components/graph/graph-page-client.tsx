@@ -6,6 +6,7 @@ import Link from "next/link";
 import { GraphDataset, GraphNode, GraphLink } from "@/lib/graph-data";
 import { Icon } from "@/components/icons";
 import { Thai } from "@/components/thai";
+import { topicHref } from "@/lib/slug";
 import { TopicExplorer, RELATED_LIMIT } from "@/components/graph/topic-explorer";
 
 // Dynamically import ForceGraph2D with SSR disabled
@@ -803,7 +804,7 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
                   <span className="font-mono text-xs text-[var(--muted)]">({h.count} articles)</span>
                 </div>
                 <Link
-                  href={`/keyword/${encodeURIComponent(h.name)}`}
+                  href={topicHref(h.name)}
                   className="font-mono text-xs uppercase text-[var(--gold)] hover:underline"
                 >
                   Open Hub →
@@ -961,7 +962,7 @@ export function GraphPageClient({ dataset }: GraphPageClientProps) {
                   </Link>
                 ) : (
                   <Link
-                    href={`/keyword/${encodeURIComponent(selectedNode.id)}`}
+                    href={topicHref(selectedNode.id)}
                     className="font-mono text-xs uppercase text-[var(--gold)] hover:underline flex items-center gap-1 font-medium"
                   >
                     Open Keyword Hub <Icon name="arrow" size={12} />

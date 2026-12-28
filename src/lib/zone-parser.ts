@@ -31,6 +31,17 @@ export interface ParsedZoneData {
   isFellBack: boolean;
 }
 
+/** Heading text as readers see it, without link brackets or bold marks. */
+function plainHeading(text: string): string {
+  return text
+    .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, "$1")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__)(.*?)\1/g, "$2")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/\\([^\w\s])/g, "$1")
+    .trim();
+}
+
 export function slugifyHeading(text: string): string {
   return text
     .toLowerCase()
@@ -220,7 +231,7 @@ export function parseArticleZones(
     let headingMatch;
     while ((headingMatch = headingRegex.exec(processedBodyText)) !== null) {
       const depth = headingMatch[1].length;
-      const text = headingMatch[2].trim();
+      const text = plainHeading(headingMatch[2]);
       const slug = slugifyHeading(text);
       result.tableOfContents.push({ depth, text, slug });
     }
