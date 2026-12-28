@@ -1,6 +1,6 @@
 import { getAllArticles, getAllTagNotes } from "./content";
 import { getHubArticles, getTopicName } from "./backlinks";
-import { CATEGORIES, getCategoryForTag } from "./categories";
+import { getTopicCategory, getTopicType, TOPIC_CATEGORIES } from "./topics";
 
 export interface GraphNode {
   id: string;
@@ -58,6 +58,7 @@ export function getGraphDataset(): GraphDataset {
   const topicsOf = new Map<string, string[]>(articles.map((a) => [a.id, []]));
 
   for (const topic of new Set([...tagged, ...tagNotes.map((n) => getTopicName(n.title))])) {
+    if (getTopicType(topic) === "label") continue;
     const found = getHubArticles(topic).articles.map((a) => byId.get(a.sourceId)!);
     if (found.length === 0) continue;
     tagMap.set(
@@ -73,7 +74,7 @@ export function getGraphDataset(): GraphDataset {
 
   // 1. Tag nodes
   for (const [tag, taggedArticles] of tagMap.entries()) {
-    const cat = getCategoryForTag(tag);
+    const cat = getTopicCategory(tag);
     nodeMap.set(tag, {
       id: tag,
       name: tag,
@@ -87,7 +88,7 @@ export function getGraphDataset(): GraphDataset {
 
   // 2. Article nodes and Article -> Tag links
   for (const a of articles) {
-    const primaryCat = a.frontmatter.tags[0] ? getCategoryForTag(a.frontmatter.tags[0]) : CATEGORIES.Other;
+    const primaryCat = getTopicCategory(getTopicName(a.frontmatter.tags[0] ?? ""));
     nodeMap.set(a.id, {
       id: a.id,
       name: `${a.id}: ${a.frontmatter.title_th}`,
@@ -107,7 +108,7 @@ export function getGraphDataset(): GraphDataset {
   // Hub list for list-view
   const sortedTags = Array.from(tagMap.entries()).sort((a, b) => b[1].length - a[1].length);
   const hubs: HubNodeData[] = sortedTags.map(([tag, taggedArticles], index) => {
-    const cat = getCategoryForTag(tag);
+    const cat = getTopicCategory(tag);
     const count = taggedArticles.length;
     return {
       id: tag,
@@ -122,7 +123,9 @@ export function getGraphDataset(): GraphDataset {
     };
   });
 
-  const categories = Object.values(CATEGORIES).map((c) => ({
+  // Only groups with a topic on the graph: the rest would filter to nothing
+  const used = new Set(links.map((l) => nodeMap.get(l.target)!.category));
+  const categories = TOPIC_CATEGORIES.filter((c) => used.has(c.name)).map((c) => ({
     name: c.name,
     color: c.color,
     glyph: c.glyph,

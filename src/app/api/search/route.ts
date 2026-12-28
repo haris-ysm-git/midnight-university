@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getAllArticles, getAllTagNotes } from "@/lib/content";
+import { getTopicCategory } from "@/lib/topics";
 
 export async function GET() {
   const articles = getAllArticles();
@@ -21,7 +22,7 @@ export async function GET() {
     type: "keyword" as const,
     title_th: n.title,
     title_en: n.aliases.join(", "),
-    author: n.type || "concept",
+    author: getTopicCategory(n.title).name,
     tags: n.aliases,
     description: `Keyword archive: ${n.title}`,
   }));

@@ -4,6 +4,7 @@ import React, { useState, useMemo } from "react";
 import Link from "next/link";
 import { Icon } from "@/components/icons";
 import { Thai } from "@/components/thai";
+import { TOPIC_CATEGORIES } from "@/lib/topics";
 
 interface IndexArticle {
   id: string;
@@ -22,15 +23,13 @@ interface IndexTopic {
 
 interface IndexDirectoryProps {
   articles: IndexArticle[];
-  notes: IndexTopic[];
-  tags: IndexTopic[];
+  topics: IndexTopic[];
 }
 
-export function IndexDirectory({ articles, notes, tags }: IndexDirectoryProps) {
-  const tabs = ["Keywords", "People", "Places", "Tags", "Titles"] as const;
-  type TabType = (typeof tabs)[number];
+export function IndexDirectory({ articles, topics }: IndexDirectoryProps) {
+  const tabs = ["Keywords", ...TOPIC_CATEGORIES.map((c) => c.name), "Titles"];
 
-  const [currentTab, setCurrentTab] = useState<TabType>("Keywords");
+  const [currentTab, setCurrentTab] = useState("Keywords");
   const [query, setQuery] = useState("");
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [selectedLetter, setSelectedLetter] = useState<string | null>(null);
@@ -75,16 +74,9 @@ export function IndexDirectory({ articles, notes, tags }: IndexDirectoryProps) {
       });
     }
 
-    let topics = currentTab === "Tags" ? tags : notes;
-    if (currentTab === "People") {
-      const people = notes.filter((n) => n.type === "person");
-      topics = people.length > 0 ? people : notes.slice(0, 10);
-    } else if (currentTab === "Places") {
-      const places = notes.filter((n) => n.type === "place");
-      topics = places.length > 0 ? places : notes.slice(5, 15);
-    }
+    const type = TOPIC_CATEGORIES.find((c) => c.name === currentTab)?.type;
 
-    return topics.map((t) => ({
+    return topics.filter((t) => !type || t.type === type).map((t) => ({
       key: t.slug,
       label: t.name,
       subLabel: t.aliases.length > 0 ? t.aliases.join(", ") : undefined,
@@ -92,7 +84,7 @@ export function IndexDirectory({ articles, notes, tags }: IndexDirectoryProps) {
       articles: t.articleIds.map((id) => articleById.get(id)!),
       href: `/keyword/${encodeURIComponent(t.slug)}`,
     }));
-  }, [currentTab, articles, notes, tags, articleById]);
+  }, [currentTab, articles, topics, articleById]);
 
   // Distinct initial letters available in current tab
   const availableLetters = useMemo(() => {

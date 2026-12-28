@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getHubArticles, getTopicName } from "@/lib/backlinks";
 import { getAllTagNotes, getAllArticles, slugify, resolveObsidianLinks } from "@/lib/content";
+import { getTopicCategory } from "@/lib/topics";
 import { notFound } from "next/navigation";
 import { MDXRemote } from "next-mdx-remote/rsc";
 import remarkGfm from "remark-gfm";
@@ -38,20 +39,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function KeywordHubPage({ params }: Props) {
-  const { slug } = await params;
-  const decodedSlug = decodeURIComponent(slug).replace(/-/g, " ");
-
-  const hubData = getHubArticles(decodedSlug);
+  const name = getTopicName(decodeURIComponent((await params).slug).replace(/-/g, " "));
+  const hubData = getHubArticles(name);
   const tagNotes = getAllTagNotes();
   const allArticles = getAllArticles();
 
   // Find corresponding tag note if exists
-  const note = tagNotes.find(
-    (n) =>
-      n.slug.toLowerCase() === slug.toLowerCase() ||
-      n.filename.toLowerCase() === decodedSlug.toLowerCase() ||
-      n.aliases.some((a) => a.toLowerCase() === decodedSlug.toLowerCase())
-  );
+  const note = tagNotes.find((n) => n.title === name);
 
   // Not a topic: no note and no article uses it.
   if (hubData.articles.length === 0 && !note) notFound();
@@ -75,8 +69,8 @@ export default async function KeywordHubPage({ params }: Props) {
     <main className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <KeywordHubClient
         title={note?.title || hubData.keyword}
-        aliases={note?.aliases ?? []}
-        type={note?.type}
+        aliases={note?.aliases.filter((a) => !note.formerNames.includes(a)) ?? []}
+        type={note?.type && note.type !== "label" ? getTopicCategory(name).name : undefined}
         articles={hubData.articles.map((a) => ({ id: a.sourceId, title: a.sourceTitle, titleEn: a.sourceTitleEn }))}
         quotes={hubData.contextSnippets.map((q) => ({ id: q.articleId, text: q.snippet }))}
         related={hubData.coOccurringKeywords.map((k) => ({ name: k.tag, slug: k.slug, articleIds: k.articleIds }))}

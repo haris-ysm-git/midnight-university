@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import matter from 'gray-matter';
 import { buildReport } from './build-report';
+import { addedNames, formerNames, getTopicType, removedNames, topicNamesWithType, type TopicType } from "./topics";
 
 export interface ArticleFrontmatter {
   id: string; // ALWAYS string (e.g. '0308', '0126-1')
@@ -29,8 +30,11 @@ export interface TagHubNote {
   filename: string;
   title: string;
   aliases: string[];
-  type?: 'person' | 'concept' | 'work' | 'place' | 'movement' | 'school';
+  /** Names this topic had before it was renamed or merged. Also in aliases, so old links work. */
+  formerNames: string[];
+  type?: TopicType;
   body: string;
+  /** Empty when the topic is only used as a tag. */
   rawPath: string;
 }
 
@@ -68,6 +72,13 @@ export function slugify(text: string): string {
     .replace(/\-\-+/g, '-')
     .replace(/^-+/, '')
     .replace(/-+$/, '');
+}
+
+const currentNames = new Map(Object.entries(formerNames).map(([old, name]) => [slugify(old), name]));
+
+/** The name a topic has now: "EdwardSaid" gives "Edward Said". */
+export function currentTopicName(tag: string): string {
+  return currentNames.get(slugify(tag)) ?? tag;
 }
 
 /**
@@ -150,7 +161,7 @@ export function getAllArticles(): Article[] {
         title_en: data.title_en ? String(data.title_en) : '',
         // '' = undated; a month-only date ("2002-08") is kept as is, so no day is invented
         date: !data.date ? '' : /^\d{4}-\d{2}$/.test(String(data.date)) ? String(data.date) : new Date(data.date).toISOString().split('T')[0],
-        tags: Array.isArray(data.tags) ? data.tags.map(String) : [],
+        tags: Array.isArray(data.tags) ? Array.from(new Set(data.tags.map((t) => currentTopicName(String(t))))) : [],
         description: data.description ? String(data.description) : stripMarkdown(content).substring(0, 160) + '...',
         reading_time: data.reading_time ? String(data.reading_time) : calculateReadingTime(content),
         status,
@@ -265,31 +276,45 @@ export function getAllTagNotes(): TagHubNote[] {
   if (!fs.existsSync(tagsDir)) return [];
 
   const files = fs.readdirSync(tagsDir).filter((f) => f.endsWith('.md'));
-  const tagNotes: TagHubNote[] = [];
+  const byName = new Map<string, TagHubNote>();
+  const topic = (name: string): TagHubNote => {
+    let note = byName.get(name);
+    if (!note) {
+      note = { slug: slugify(name), filename: name, title: name, aliases: [], formerNames: [], type: getTopicType(name), body: '', rawPath: '' };
+      byName.set(name, note);
+    }
+    return note;
+  };
 
   for (const file of files) {
     const fullPath = path.join(tagsDir, file);
-    const contentRaw = fs.readFileSync(fullPath, 'utf8');
-    const { data, content } = matter(contentRaw);
+    const { data, content } = matter(fs.readFileSync(fullPath, 'utf8'));
     const baseName = path.basename(file, '.md');
+    const note = topic(currentTopicName(baseName));
 
-    const aliases: string[] = [];
     if (Array.isArray(data.aliases)) {
-      aliases.push(...data.aliases.map(String));
+      note.aliases.push(...data.aliases.map(String));
     } else if (typeof data.aliases === 'string') {
-      aliases.push(data.aliases);
+      note.aliases.push(data.aliases);
     }
-
-    tagNotes.push({
-      slug: slugify(baseName),
-      filename: baseName,
-      title: baseName,
-      aliases,
-      type: data.type || undefined,
-      body: content.trim(),
-      rawPath: path.relative(process.cwd(), fullPath),
-    });
+    note.body ||= content.trim();
+    note.rawPath ||= path.relative(process.cwd(), fullPath);
   }
+
+  // Topics that are only used as tags, then the old names of renamed and merged topics
+  for (const name of topicNamesWithType) topic(name);
+  for (const [old, name] of Object.entries(formerNames)) {
+    topic(name).aliases.push(old);
+    topic(name).formerNames.push(old);
+  }
+  for (const note of byName.values()) {
+    const removed = removedNames[note.title] ?? [];
+    note.aliases = Array.from(new Set([...note.aliases, ...(addedNames[note.title] ?? [])])).filter(
+      (a) => a !== note.title && !removed.includes(a)
+    );
+  }
+
+  const tagNotes = Array.from(byName.values()).sort((a, b) => a.title.localeCompare(b.title, 'en'));
 
   cachedTagNotes = tagNotes;
   return cachedTagNotes;

@@ -166,6 +166,7 @@ let cachedTags: RandomTag[] | null = null;
 export function getRandomTags(): RandomTag[] {
   if (cachedTags) return cachedTags;
   cachedTags = getAllTagNotes()
+    .filter((n) => n.rawPath)
     .map((n) => ({ slug: n.slug, title: n.title, count: getHubArticles(n.title).articles.length }))
     .filter((t) => t.slug && t.count > 0);
   return cachedTags;
